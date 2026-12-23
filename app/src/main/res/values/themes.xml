@@ -1,7 +1,9 @@
 <resources>
-    <style name="Theme.Sidetone" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@color/ground</item>
-        <item name="android:colorBackground">@color/ground</item>
+    <style name="Theme.T3Talkie" parent="android:Theme.DeviceDefault.DayNight">
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/window</item>
+        <item name="android:colorBackground">@color/window</item>
     </style>
-    <style name="Theme.Sidetone.Invisible" parent="android:Theme.Translucent.NoTitleBar" />
+    <style name="Theme.T3Talkie.Invisible" parent="android:Theme.Translucent.NoTitleBar" />
 </resources>

@@ -1,1 +1,1 @@
-<resources><color name="ground">#14201D</color><color name="signal">#F2B84B</color></resources>
+<resources><color name="ground">#14201D</color><color name="signal">#F2B84B</color><color name="window">@android:color/system_neutral1_50</color></resources>

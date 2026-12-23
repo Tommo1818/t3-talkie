@@ -16,5 +16,5 @@ dependencyResolutionManagement {
         }
     }
 }
-rootProject.name = "sidetone"
+rootProject.name = "t3-talkie"
 include(":app")
