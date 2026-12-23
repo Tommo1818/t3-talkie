@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.Sidetone" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/ground</item>
+        <item name="android:colorBackground">@color/ground</item>
+    </style>
+    <style name="Theme.Sidetone.Invisible" parent="android:Theme.Translucent.NoTitleBar" />
+</resources>

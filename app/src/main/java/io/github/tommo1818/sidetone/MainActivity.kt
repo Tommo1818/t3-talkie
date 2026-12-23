@@ -1,0 +1,229 @@
+package io.github.tommo1818.sidetone
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.lifecycleScope
+import io.github.tommo1818.sidetone.core.Host
+import io.github.tommo1818.sidetone.core.Model
+import io.github.tommo1818.sidetone.core.SignedOutException
+import io.github.tommo1818.sidetone.core.T3Client
+import io.github.tommo1818.sidetone.core.ThreadInfo
+import io.github.tommo1818.sidetone.core.Threads
+import io.github.tommo1818.sidetone.core.WalkState
+import io.github.tommo1818.sidetone.core.normaliseAddress
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+
+/** Everything the screens show, so they can be drawn without a phone or a server. */
+data class Ui(
+    val signedIn: Boolean = false,
+    val address: String = "",
+    val busy: String? = null,
+    val error: String? = null,
+    val threads: List<ThreadInfo> = emptyList(),
+    val chosen: Set<String> = emptySet(),
+    val models: List<Model> = emptyList(),
+    val model: Model? = null,
+    val roundup: Int = 10,
+    val speakWhenFinished: Boolean = true,
+    val headphonesOnly: Boolean = true,
+    val asides: Boolean = true,
+    val mic: MicChoice = MicChoice.Headphones,
+    val press: PressMode = PressMode.Smart,
+    val testResult: String? = null,
+)
+
+interface Actions {
+    fun signIn(address: String) {}
+    fun cancelSignIn() {}
+    fun signOut() {}
+    fun refresh() {}
+    fun toggleThread(id: String) {}
+    fun setModel(m: Model) {}
+    fun setRoundup(minutes: Int) {}
+    fun setSpeakWhenFinished(v: Boolean) {}
+    fun setHeadphonesOnly(v: Boolean) {}
+    fun setAsides(v: Boolean) {}
+    fun setMic(v: MicChoice) {}
+    fun setPress(v: PressMode) {}
+    fun start() {}
+    fun stop() {}
+    fun talk() {}
+    fun testHeadphones() {}
+    fun openAssistantSettings() {}
+    fun chooseLongPress() {}
+}
+
+class MainActivity : ComponentActivity(), Actions {
+    private var ui by mutableStateOf(Ui())
+    private var signingIn: Job? = null
+    private var afterPermission: (() -> Unit)? = null
+
+    private val ask = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (granted(Manifest.permission.RECORD_AUDIO)) afterPermission?.invoke()
+        else ui = ui.copy(error = "Sidetone needs the microphone to hear you. Allow it in Android's app settings.")
+        afterPermission = null
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        load()
+        setContent {
+            val walk by WalkService.running.collectAsState()
+            val state by (walk?.state ?: flowOf(null)).collectAsState(null)
+            SidetoneScreen(ui, if (walk == null) null else state ?: WalkState(), this)
+        }
+        if (ui.signedIn) refresh()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // T3 may have signed us out during a walk.
+        if (ui.signedIn && store.token == null) ui = ui.copy(signedIn = false, error = "T3 signed this phone out. Sign in again.")
+    }
+
+    private fun load() {
+        ui = ui.copy(
+            signedIn = store.token != null, address = store.address.orEmpty(), chosen = store.threadIds, model = store.hostModel,
+            roundup = store.roundupMinutes, speakWhenFinished = store.speakWhenFinished, headphonesOnly = store.headphonesOnly,
+            asides = store.asides, mic = store.mic, press = store.press,
+        )
+    }
+
+    private fun client(): T3Client? = store.address?.let { a -> store.token?.let { T3Client(a, it) } }
+
+    override fun signIn(address: String) {
+        signingIn?.cancel()
+        signingIn = lifecycleScope.launch {
+            try {
+                val origin = normaliseAddress(address)
+                ui = ui.copy(busy = "Approve Sidetone in the browser, then come back here", error = null)
+                val token = signInWithBrowser(this@MainActivity, origin)
+                if (origin != store.address) store.forgetServer()
+                store.address = origin
+                store.token = token
+                load()
+                refresh()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ui = ui.copy(error = e.message ?: "Sign-in failed")
+            } finally {
+                ui = ui.copy(busy = null)
+            }
+        }
+    }
+
+    override fun cancelSignIn() { signingIn?.cancel() }
+
+    override fun signOut() {
+        stop()
+        val c = client()
+        store.forgetServer()
+        ui = Ui(address = store.address.orEmpty())
+        lifecycleScope.launch { runCatching { c?.signOut() } }
+    }
+
+    override fun refresh() {
+        val c = client() ?: return
+        lifecycleScope.launch {
+            ui = ui.copy(error = null)
+            try {
+                val t = Threads(c)
+                val list = t.list().filter { it.id != store.hostThread }
+                // Threads that were settled or deleted since would only cause errors on a walk.
+                val chosen = store.threadIds.intersect(list.map { it.id }.toSet())
+                store.threadIds = chosen
+                val models = t.models()
+                if (store.hostModel == null || models.none { it.key == store.hostModel?.key }) store.hostModel = Host.pickModel(models)
+                ui = ui.copy(threads = list, chosen = chosen, models = models, model = store.hostModel)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: SignedOutException) {
+                store.token = null
+                ui = ui.copy(signedIn = false, error = "T3 signed this phone out. Sign in again.")
+            } catch (e: Exception) {
+                ui = ui.copy(error = "Can't reach T3. ${e.message.orEmpty()}")
+            }
+        }
+    }
+
+    override fun toggleThread(id: String) {
+        store.threadIds = if (id in store.threadIds) store.threadIds - id else store.threadIds + id
+        load()
+    }
+    override fun setModel(m: Model) { store.hostModel = m; load() }
+    override fun setRoundup(minutes: Int) { store.roundupMinutes = minutes; load() }
+    override fun setSpeakWhenFinished(v: Boolean) { store.speakWhenFinished = v; load() }
+    override fun setHeadphonesOnly(v: Boolean) { store.headphonesOnly = v; load() }
+    override fun setAsides(v: Boolean) { store.asides = v; load() }
+    override fun setMic(v: MicChoice) { store.mic = v; load() }
+    override fun setPress(v: PressMode) { store.press = v; load() }
+
+    override fun start() = withPermission { WalkService.start(this) }
+    override fun stop() = WalkService.stop(this)
+    override fun talk() { WalkService.running.value?.talk() }
+
+    override fun testHeadphones() = withPermission {
+        lifecycleScope.launch {
+            val voice = PhoneVoice(this@MainActivity, store, null)
+            try {
+                ui = ui.copy(testResult = "Listen, then say something after the tone.")
+                voice.speak("This is Sidetone. After the tone, say what you had for breakfast.")
+                val said = voice.listen(8_000)
+                ui = ui.copy(
+                    testResult = if (said == null) "I didn't hear anything through the ${voice.lastMic} microphone. Try the other microphone setting."
+                    else "Heard “$said” through the ${voice.lastMic} microphone.",
+                )
+                voice.speak(if (said == null) "I didn't hear anything." else "I heard: $said")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ui = ui.copy(testResult = "The test failed: ${e.message}")
+            } finally {
+                voice.close()
+            }
+        }
+    }
+
+    override fun openAssistantSettings() {
+        runCatching { startActivity(Intent(Settings.ACTION_VOICE_INPUT_SETTINGS)) }
+            .onFailure { startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) }
+    }
+
+    /** Android asks which app should answer. A headset sends this same request on a long press. */
+    override fun chooseLongPress() {
+        runCatching { startActivity(Intent(Intent.ACTION_VOICE_COMMAND)) }
+    }
+
+    private fun granted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+
+    private fun withPermission(then: () -> Unit) {
+        val wanted = buildList {
+            add(Manifest.permission.RECORD_AUDIO)
+            add(Manifest.permission.BLUETOOTH_CONNECT)
+            if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+        }.filterNot(::granted)
+        if (Manifest.permission.RECORD_AUDIO !in wanted) {
+            then()
+        } else {
+            afterPermission = then
+            ask.launch(wanted.toTypedArray())
+        }
+    }
+}

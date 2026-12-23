@@ -15,7 +15,29 @@ data class Model(val provider: String, val id: String, val label: String) {
     val key get() = "$provider/$id"
 }
 
-data class Question(val id: String, val text: String, val options: List<String>, val details: List<String>)
+data class Question(
+    val id: String,
+    val text: String,
+    val options: List<String>,
+    val details: List<String> = emptyList(),
+    /** What T3 wants back for each option. Usually the label. */
+    val values: List<String> = options,
+    val multi: Boolean = false,
+    val custom: Boolean = true,
+) {
+    /** The reply T3 expects for [answer], or null if it has to be one of the options and isn't. */
+    fun encode(answer: String): Any? {
+        val exact = options.indexOfFirst { it.equals(answer.trim(), ignoreCase = true) }
+        if (multi) {
+            // Labels can contain commas, so look for the labels instead of splitting.
+            val picked = if (exact >= 0) listOf(exact) else options.indices.filter { answer.contains(options[it], ignoreCase = true) }
+            if (picked.isNotEmpty()) return JSONArray(picked.map { values[it] })
+            return if (custom) JSONArray(listOf(answer)) else null
+        }
+        if (exact >= 0) return values[exact]
+        return if (custom || options.isEmpty()) answer else null
+    }
+}
 
 data class Pending(val threadId: String, val threadTitle: String, val requestId: String, val questions: List<Question>)
 
@@ -74,7 +96,12 @@ class Threads(private val t3: T3) {
             }
             if (writing || !r.optBoolean("hasMore")) break
         }
-        val questions = thread.optJSONArray("pendingQuestionRequestIds").strings()
+        val requests = thread.optInt("pendingRequestCount")
+        var questions = thread.optJSONArray("pendingQuestionRequestIds").strings()
+        // The thread only names questions a running turn is stuck on. Others are still answerable.
+        if (requests > questions.size) {
+            questions = t3.tool("t3_pending_request", JSONObject().put("action", "list").put("threadId", threadId)).optJSONArray("requestIds").strings()
+        }
         return Snapshot(
             id = threadId,
             title = thread.optString("title"),
@@ -82,7 +109,7 @@ class Threads(private val t3: T3) {
             activeRun = thread.text("activeRunId"),
             background = thread.optJSONArray("pendingBackgroundTasks").objects().mapNotNull { it.text("description") },
             questionIds = questions,
-            approvals = maxOf(0, thread.optInt("pendingRequestCount") - questions.size),
+            approvals = maxOf(0, requests - questions.size),
             messages = fresh,
             cursor = at,
         )
@@ -92,11 +119,15 @@ class Threads(private val t3: T3) {
         val r = t3.tool("t3_pending_request", JSONObject().put("action", "read").put("threadId", s.id).put("requestId", requestId))
         return Pending(s.id, s.title, requestId, r.optJSONArray("questions").objects().map { q ->
             val o = q.optJSONArray("options").objects()
-            Question(q.getString("id"), q.optString("question"), o.map { it.optString("label") }, o.map { it.optString("description") })
+            Question(
+                q.getString("id"), q.optString("question"), o.map { it.optString("label") }, o.map { it.optString("description") },
+                values = o.map { it.text("value") ?: it.optString("label") },
+                multi = q.optBoolean("multiSelect"), custom = q.optBoolean("allowCustomAnswer", true),
+            )
         })
     }
 
-    suspend fun answer(p: Pending, answers: Map<String, String>) {
+    suspend fun answer(p: Pending, answers: Map<String, Any>) {
         t3.tool(
             "t3_pending_request",
             JSONObject().put("action", "respond").put("threadId", p.threadId).put("requestId", p.requestId).put("answers", JSONObject(answers)),
