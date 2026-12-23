@@ -1,14 +1,17 @@
 package io.github.tommo1818.t3talkie.core
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
+import java.net.ConnectException
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
+import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -90,14 +93,15 @@ class SignIn(private val origin: String, private val redirectUri: String) {
         if (query["state"] != state) throw IOException("The sign-in reply didn't match. Try again")
         query["error"]?.let { throw IOException(if (it == "access_denied") "Access was declined in T3" else "T3 refused: $it") }
         val code = query["code"] ?: throw IOException("T3 sent no sign-in code")
-        val r = Http.send(
-            "$origin/oauth/mcp/token", "POST",
-            form(
-                "grant_type" to "authorization_code", "code" to code, "redirect_uri" to redirectUri,
-                "client_id" to clientId, "code_verifier" to verifier, "resource" to "$origin/mcp",
-            ),
-            mapOf("Content-Type" to "application/x-www-form-urlencoded"),
+        val body = form(
+            "grant_type" to "authorization_code", "code" to code, "redirect_uri" to redirectUri,
+            "client_id" to clientId, "code_verifier" to verifier, "resource" to "$origin/mcp",
         )
+        val r = whenConnected {
+            Http.send("$origin/oauth/mcp/token", "POST", body, mapOf("Content-Type" to "application/x-www-form-urlencoded"))
+        }
+        // T3's codes last a minute.
+        if (r.status == 400 && "invalid_grant" in r.body) throw IOException("That approval ran out. Try again, and come back here straight after approving")
         if (r.status != 200) throw HttpException(r.status, r.body)
         JSONObject(r.body).getString("access_token")
     }
@@ -107,6 +111,18 @@ class SignIn(private val origin: String, private val redirectUri: String) {
 
     private fun random(n: Int) = b64(ByteArray(n).also { SecureRandom().nextBytes(it) })
     private fun b64(b: ByteArray) = Base64.getUrlEncoder().withoutPadding().encodeToString(b)
+}
+
+/**
+ * Android can take a moment to give the network back to an app that has just returned to the screen.
+ * Only failures to connect are repeated: T3 never saw those, so the one-use code is still good.
+ */
+internal suspend fun <T> whenConnected(tries: Int = 10, waitMs: Long = 500, call: () -> T): T {
+    repeat(tries - 1) {
+        try { return call() } catch (_: UnknownHostException) {} catch (_: ConnectException) {}
+        delay(waitMs)
+    }
+    return call()
 }
 
 /** What the rest of the app needs from T3. */
@@ -155,7 +171,7 @@ class T3Client(private val origin: String, private val token: String) : T3 {
         val params = JSONObject()
             .put("protocolVersion", "2025-06-18")
             .put("capabilities", JSONObject())
-            .put("clientInfo", JSONObject().put("name", "T3 Talkie").put("version", "0.4.0"))
+            .put("clientInfo", JSONObject().put("name", "T3 Talkie").put("version", "0.4.1"))
         val (result, id) = post(null, "initialize", params)
         val s = Session(id, result.getString("protocolVersion"))
         val note = JSONObject().put("jsonrpc", "2.0").put("method", "notifications/initialized")

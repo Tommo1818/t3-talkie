@@ -44,6 +44,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /** Where the user is, on top of the main screen. */
@@ -186,7 +187,9 @@ class MainActivity : ComponentActivity(), Actions {
             try {
                 val origin = normaliseAddress(address)
                 ui = ui.copy(busy = "Approve T3 Talkie in the browser, then come back here", error = null)
-                val token = signInWithBrowser(this@MainActivity, origin)
+                val token = signInWithBrowser(this@MainActivity, origin) {
+                    lifecycle.currentStateFlow.first { it.isAtLeast(Lifecycle.State.RESUMED) }
+                }
                 if (origin != store.address) store.forgetServer()
                 store.address = origin
                 store.token = token
