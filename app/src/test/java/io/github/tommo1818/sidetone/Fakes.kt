@@ -21,7 +21,10 @@ class FakeVoice : Voice {
     }
     override suspend fun cue(cue: Cue) { log += "cue $cue" }
     override suspend fun conversation(active: Boolean) { log += "conversation $active" }
-    override fun busy() = inCall
+    /** Headphones came out: quiet until the user presses. */
+    var hushed = false
+    override fun busy() = inCall || hushed
+    override fun pressed() { hushed = false }
     override fun pressWindow(openForMs: Long) { window = openForMs }
 }
 

@@ -213,6 +213,13 @@ class WalkTest {
         walk(WalkSettings(listOf("t"), asides = false)) { assertEquals("Sidetone is on. I'm following Game.", voice.spoken.single()) }
     }
 
+    @Test fun `goes quiet when headphones come out, and Talk brings it back on the speaker`() = walk { w ->
+        voice.hushed = true; t3.question = "rq"; advanceTimeBy(60_000)
+        assertFalse(voice.spoken.any { "Which colour?" in it })
+        w.talk(); advanceTimeBy(20_000)
+        assertTrue(voice.spoken.any { "Which colour?" in it })
+    }
+
     @Test fun `check-ins are counted`() = walk { w ->
         w.talk(); advanceTimeBy(20_000); w.talk(); advanceTimeBy(20_000)
         assertEquals(2, w.state.value.checkIns)

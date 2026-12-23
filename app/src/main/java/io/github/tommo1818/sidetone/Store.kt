@@ -64,7 +64,7 @@ class Store(context: Context) : HostMemory {
         get() = prefs.getBoolean("asides", true)
         set(v) = prefs.edit().putBoolean("asides", v).apply()
     var headphonesOnly: Boolean
-        get() = prefs.getBoolean("headphonesOnly", true)
+        get() = prefs.getBoolean("headphonesOnly", false)
         set(v) = prefs.edit().putBoolean("headphonesOnly", v).apply()
     var mic: MicChoice
         get() = MicChoice.valueOf(prefs.getString("mic", null) ?: MicChoice.Headphones.name)

@@ -54,7 +54,7 @@ fun SidetoneScreen(ui: Ui, walk: WalkState?, actions: Actions) = MaterialTheme(c
         Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), contentAlignment = Alignment.TopCenter) {
             val column = Modifier.widthIn(max = 560.dp).fillMaxSize().padding(horizontal = 24.dp)
             when {
-                walk != null -> WalkScreen(walk, ui.asides, actions, column)
+                walk != null -> WalkScreen(walk, ui, actions, column)
                 ui.signedIn -> SetupScreen(ui, actions, column)
                 else -> ConnectScreen(ui, actions, column)
             }
@@ -145,7 +145,7 @@ private fun Options(ui: Ui, actions: Actions) = Column(Modifier.padding(top = 24
     Pick("Roundup", listOf(0, 5, 10, 20, 30), ui.roundup, { if (it == 0) "Off" else "$it min" }, actions::setRoundup)
     if (ui.asides) Text(Wry.roundup(ui.roundup), color = Muted, fontSize = 14.sp, modifier = Modifier.offset(y = (-14).dp))
     Switch("Speak when an agent finishes", "Questions are always asked straight away", ui.speakWhenFinished, actions::setSpeakWhenFinished)
-    Switch("Only speak through headphones", "Stays quiet if they disconnect", ui.headphonesOnly, actions::setHeadphonesOnly)
+    Switch("Only speak through headphones", "Never use the phone's speaker", ui.headphonesOnly, actions::setHeadphonesOnly)
     Switch("Dry remarks", "Sidetone may comment on your life choices", ui.asides, actions::setAsides)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Pick("Microphone", MicChoice.entries, ui.mic, { it.name }, actions::setMic)
@@ -174,7 +174,7 @@ private fun Options(ui: Ui, actions: Actions) = Column(Modifier.padding(top = 24
 }
 
 @Composable
-private fun WalkScreen(walk: WalkState, asides: Boolean, actions: Actions, modifier: Modifier) = Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+private fun WalkScreen(walk: WalkState, ui: Ui, actions: Actions, modifier: Modifier) = Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
     val live = walk.phase == Phase.Listening
     val fill by animateColorAsState(if (live) Signal else Raised, label = "talk")
     Spacer(Modifier.height(32.dp))
@@ -201,7 +201,8 @@ private fun WalkScreen(walk: WalkState, asides: Boolean, actions: Actions, modif
             }
         }
     }
-    if (asides) Text(Wry.checkIns(walk.checkIns), color = Muted, fontSize = 14.sp, modifier = Modifier.padding(bottom = 12.dp))
+    if (ui.headphonesOnly) Box(Modifier.padding(bottom = 12.dp)) { Quiet("Allow the speaker") { actions.setHeadphonesOnly(false) } }
+    if (ui.asides) Text(Wry.checkIns(walk.checkIns), color = Muted, fontSize = 14.sp, modifier = Modifier.padding(bottom = 12.dp))
     Quiet("End walk", actions::stop)
     Spacer(Modifier.height(12.dp))
 }

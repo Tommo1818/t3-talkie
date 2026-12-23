@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -40,7 +41,7 @@ data class Ui(
     val model: Model? = null,
     val roundup: Int = 10,
     val speakWhenFinished: Boolean = true,
-    val headphonesOnly: Boolean = true,
+    val headphonesOnly: Boolean = false,
     val asides: Boolean = true,
     val mic: MicChoice = MicChoice.Headphones,
     val press: PressMode = PressMode.Smart,
@@ -81,7 +82,9 @@ class MainActivity : ComponentActivity(), Actions {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        // The app is always dark, so the status bar icons have to be light whatever the phone's theme.
+        val bars = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(bars, bars)
         load()
         setContent {
             val walk by WalkService.running.collectAsState()

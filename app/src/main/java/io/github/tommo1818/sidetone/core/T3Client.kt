@@ -155,7 +155,7 @@ class T3Client(private val origin: String, private val token: String) : T3 {
         val params = JSONObject()
             .put("protocolVersion", "2025-06-18")
             .put("capabilities", JSONObject())
-            .put("clientInfo", JSONObject().put("name", "Sidetone").put("version", "0.1.0"))
+            .put("clientInfo", JSONObject().put("name", "Sidetone").put("version", "0.1.1"))
         val (result, id) = post(null, "initialize", params)
         val s = Session(id, result.getString("protocolVersion"))
         val note = JSONObject().put("jsonrpc", "2.0").put("method", "notifications/initialized")

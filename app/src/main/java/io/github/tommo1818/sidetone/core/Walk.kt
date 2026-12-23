@@ -27,6 +27,8 @@ interface Voice {
     fun busy(): Boolean
     /** While open, a headphone press reaches the app instead of the music player. */
     fun pressWindow(openForMs: Long)
+    /** The user asked for attention, so speaking aloud is fine again. */
+    fun pressed()
 }
 
 data class WalkSettings(
@@ -86,6 +88,7 @@ class Walk(
         if (now() - lastPress < DOUBLE_PRESS_MS) return
         lastPress = now()
         _state.update { it.copy(checkIns = it.checkIns + 1) }
+        voice.pressed()
         press.trySend(Unit)
     }
 
@@ -234,7 +237,8 @@ class Walk(
 
     private suspend fun onPress() {
         if (voice.busy()) {
-            note("Connect your headphones first, or let Sidetone use the speaker in its settings")
+            val why = "Can't talk during a call, or without headphones while the speaker is off"
+            if (_state.value.lines.lastOrNull()?.text != why) note(why)
             return
         }
         val open = pending.values.firstOrNull()

@@ -22,7 +22,7 @@ You could leave your agents alone for half an hour. They would be fine. You woul
 
 - An Android phone with Android 12 or newer
 - T3 Code 0.1.17 or newer, reachable over HTTPS. [T3 Connect](https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md) does this for you, and so does Tailscale HTTPS
-- Any headphones. If they have no microphone, Sidetone uses the phone's
+- Any headphones, or just the phone's speaker. If your headphones have no microphone, Sidetone uses the phone's. If they disconnect mid-walk, it stays quiet until they're back or you press **Talk**
 
 There is nothing to install on your server and no API key to get.
 

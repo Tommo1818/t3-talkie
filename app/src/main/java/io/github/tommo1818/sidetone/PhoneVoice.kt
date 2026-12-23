@@ -71,9 +71,17 @@ class PhoneVoice(private val context: Context, private val store: Store, private
         })
     }
 
+    /** Headphones came out mid-walk. Stay quiet until they are back or the user asks. */
+    private var hushed = false
+
+    override fun pressed() { hushed = false }
+
     /** Headphones just came out. Without this the sentence would finish on the loudspeaker. */
     private val unplugged = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) { if (store.headphonesOnly) tts.stop() }
+        override fun onReceive(c: Context, i: Intent) {
+            hushed = true
+            tts.stop()
+        }
     }
 
     init {
@@ -85,7 +93,15 @@ class PhoneVoice(private val context: Context, private val store: Store, private
 
     override fun busy(): Boolean =
         audio.mode == AudioManager.MODE_IN_CALL || audio.mode == AudioManager.MODE_RINGTONE ||
-            (audio.mode == AudioManager.MODE_IN_COMMUNICATION) || (store.headphonesOnly && headphones() == null)
+            audio.mode == AudioManager.MODE_IN_COMMUNICATION || noOutput()
+
+    private fun noOutput(): Boolean {
+        if (headphones() != null) {
+            hushed = false
+            return false
+        }
+        return hushed || store.headphonesOnly
+    }
 
     override suspend fun speak(text: String) = withContext(Dispatchers.Main) {
         if (withTimeoutOrNull(5_000) { ready.await() } != true) {

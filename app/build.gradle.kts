@@ -20,8 +20,8 @@ android {
         applicationId = "io.github.tommo1818.sidetone"
         minSdk = 31
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
     }
     signingConfigs {
         if (signing.containsKey("storeFile")) create("release") {
@@ -46,7 +46,7 @@ android {
         unitTests.isReturnDefaultValues = true
         unitTests.isIncludeAndroidResources = true
         unitTests.all {
-            it.maxHeapSize = "1g"
+            it.maxHeapSize = "512m"
             // Without this, a cached run would quietly skip the live test.
             it.inputs.property("live", providers.environmentVariable("SIDETONE_LIVE_CODE").orElse(""))
             it.maxParallelForks = 1
