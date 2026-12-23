@@ -22,6 +22,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import io.github.tommo1818.sidetone.core.Cue
+import io.github.tommo1818.sidetone.core.Tell
 import io.github.tommo1818.sidetone.core.Voice
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -90,7 +91,8 @@ class PhoneVoice(private val context: Context, private val store: Store, private
 
     private val natural = context.app.natural
 
-    init { if (store.voice >= 0) natural.load() }
+    // In notification mode it may never speak, so it isn't worth the memory until it does.
+    init { if (store.voice >= 0 && store.tell != Tell.Notifications) natural.load() }
 
     private fun hush() {
         tts.stop()

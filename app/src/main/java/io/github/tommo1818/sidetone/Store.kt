@@ -7,6 +7,7 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import io.github.tommo1818.sidetone.core.HostMemory
 import io.github.tommo1818.sidetone.core.Model
+import io.github.tommo1818.sidetone.core.Tell
 import io.github.tommo1818.sidetone.core.WalkSettings
 import java.security.KeyStore
 import javax.crypto.Cipher
@@ -70,6 +71,12 @@ class Store(context: Context) : HostMemory {
     var asides: Boolean
         get() = prefs.getBoolean("asides", true)
         set(v) = prefs.edit().putBoolean("asides", v).apply()
+    var tell: Tell
+        get() = Tell.valueOf(prefs.getString("tell", null) ?: Tell.Voice.name)
+        set(v) = prefs.edit().putString("tell", v.name).apply()
+    var buzz: Boolean
+        get() = prefs.getBoolean("buzz", true)
+        set(v) = prefs.edit().putBoolean("buzz", v).apply()
     var headphonesOnly: Boolean
         get() = prefs.getBoolean("headphonesOnly", false)
         set(v) = prefs.edit().putBoolean("headphonesOnly", v).apply()
@@ -80,7 +87,7 @@ class Store(context: Context) : HostMemory {
         get() = PressMode.valueOf(prefs.getString("press", null) ?: PressMode.Smart.name)
         set(v) = prefs.edit().putString("press", v.name).apply()
 
-    fun walkSettings() = WalkSettings(threadIds.toList(), roundupMinutes * 60_000L, speakWhenFinished, asides = asides)
+    fun walkSettings() = WalkSettings(threadIds.toList(), roundupMinutes * 60_000L, speakWhenFinished, asides = asides, tell = tell)
 
     fun forgetServer() {
         prefs.edit().remove("token").remove("threads").remove("hostThread").remove("modelProvider").remove("modelId").remove("modelLabel").apply()

@@ -20,8 +20,8 @@ android {
         applicationId = "io.github.tommo1818.sidetone"
         minSdk = 31
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.2.0"
+        versionCode = 4
+        versionName = "0.3.0"
         // The voice engine is 25 MB per processor type, and phones on Android 12 and up are nearly all this one.
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -51,7 +51,8 @@ android {
             it.maxHeapSize = "512m"
             // Without this, a cached run would quietly skip the live test.
             it.inputs.property("live", providers.environmentVariable("SIDETONE_LIVE_CODE").orElse(""))
-            it.maxParallelForks = 1
+            // Each needs about 700 MB, so more than one is opt-in: -PtestForks=2
+            it.maxParallelForks = (findProperty("testForks") as String?)?.toInt() ?: 1
         }
     }
 }

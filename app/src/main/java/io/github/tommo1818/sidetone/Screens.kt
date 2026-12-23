@@ -30,7 +30,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.tommo1818.sidetone.core.Line
+import io.github.tommo1818.sidetone.core.Open
 import io.github.tommo1818.sidetone.core.Phase
+import io.github.tommo1818.sidetone.core.Tap
+import io.github.tommo1818.sidetone.core.Tell
 import io.github.tommo1818.sidetone.core.WalkState
 import io.github.tommo1818.sidetone.core.Wry
 
@@ -142,10 +145,23 @@ private fun SetupScreen(ui: Ui, actions: Actions, modifier: Modifier) {
 
 @Composable
 private fun Options(ui: Ui, actions: Actions) = Column(Modifier.padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Pick("Tell me with", Tell.entries, ui.tell, { it.name }, actions::setTell)
+        Text(
+            when (ui.tell) {
+                Tell.Voice -> "Speaks updates and questions. You can also answer questions on the lock screen."
+                Tell.Both -> "Speaks, and leaves a notification you can answer or reply to."
+                Tell.Notifications -> "Stays silent and notifies you when an agent needs you or has news. Press Talk when you'd rather speak."
+            },
+            color = Muted, fontSize = 14.sp, lineHeight = 20.sp,
+        )
+        Quiet("Notification settings", actions::notificationSettings)
+    }
+    Switch("Buzz", "Three long means an agent needs you, two short means one finished", ui.buzz, actions::setBuzz)
     VoiceChoice(ui, actions)
     Pick("Roundup", listOf(0, 5, 10, 20, 30), ui.roundup, { if (it == 0) "Off" else "$it min" }, actions::setRoundup)
     if (ui.asides) Text(Wry.roundup(ui.roundup), color = Muted, fontSize = 14.sp, modifier = Modifier.offset(y = (-14).dp))
-    Switch("Speak when an agent finishes", "Questions are always asked straight away", ui.speakWhenFinished, actions::setSpeakWhenFinished)
+    Switch("Tell me when an agent finishes", "Questions always come straight away", ui.speakWhenFinished, actions::setSpeakWhenFinished)
     Switch("Only speak through headphones", "Never use the phone's speaker", ui.headphonesOnly, actions::setHeadphonesOnly)
     Switch("Dry remarks", "Sidetone may comment on your life choices", ui.asides, actions::setAsides)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -159,6 +175,11 @@ private fun Options(ui: Ui, actions: Actions) = Column(Modifier.padding(top = 24
         Text("To talk at any time by holding the button, make Sidetone your phone's digital assistant. Then choose it for headset presses, with Always. Not every headset supports this.", color = Muted, fontSize = 14.sp, lineHeight = 20.sp)
         Quiet("1. Open assistant settings", actions::openAssistantSettings)
         Quiet("2. Choose for headset presses", actions::chooseLongPress)
+    }
+    if (ui.canAddTile) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Quick Settings", fontWeight = FontWeight.SemiBold)
+        Text("Start and stop a walk from the panel you swipe down.", color = Muted, fontSize = 14.sp, lineHeight = 20.sp)
+        Quiet("Add the tile", actions::addTile)
     }
     var open by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -206,19 +227,15 @@ private fun WalkScreen(walk: WalkState, ui: Ui, actions: Actions, modifier: Modi
     val fill by animateColorAsState(if (live) Signal else Raised, label = "talk")
     Spacer(Modifier.height(32.dp))
     Box(
-        Modifier.size(208.dp).clip(CircleShape).background(fill).border(3.dp, Signal, CircleShape)
+        Modifier.size(if (walk.question == null) 208.dp else 128.dp).clip(CircleShape).background(fill).border(3.dp, Signal, CircleShape)
             .clickable(role = Role.Button, onClickLabel = "Talk", onClick = actions::talk),
         contentAlignment = Alignment.Center,
     ) {
         Text(if (live) "Stop" else if (walk.phase == Phase.Speaking) "Cut in" else "Talk", fontSize = 30.sp, fontWeight = FontWeight.Bold, color = if (live) Ground else Cream)
     }
     Text(walk.phase.label, color = if (walk.phase == Phase.Offline) Alert else Muted, modifier = Modifier.padding(top = 16.dp))
-    walk.waiting?.let {
-        Column(Modifier.fillMaxWidth().padding(top = 20.dp).border(1.dp, Signal, RoundedCornerShape(12.dp)).padding(16.dp)) {
-            Text("Waiting for your answer", color = Signal, fontSize = 13.sp)
-            Text(it, fontSize = 18.sp, lineHeight = 25.sp)
-        }
-    }
+    walk.question?.let { q -> key(q.requestId, q.questionId) { QuestionCard(q, actions) } }
+    Spacer(Modifier.height(12.dp))
     LazyColumn(Modifier.weight(1f).fillMaxWidth(), reverseLayout = true, contentPadding = PaddingValues(vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         items(walk.lines.asReversed()) { l ->
             when (l.who) {
@@ -232,6 +249,35 @@ private fun WalkScreen(walk: WalkState, ui: Ui, actions: Actions, modifier: Modi
     if (ui.asides) Text(Wry.checkIns(walk.checkIns), color = Muted, fontSize = 14.sp, modifier = Modifier.padding(bottom = 12.dp))
     Quiet("End walk", actions::stop)
     Spacer(Modifier.height(12.dp))
+}
+
+@Composable
+private fun QuestionCard(q: Open, actions: Actions) {
+    var picks by remember { mutableStateOf(emptyList<Int>()) }
+    var typed by rememberSaveable { mutableStateOf("") }
+    fun send(t: Tap) = actions.tap(t.copy(requestId = q.requestId, questionId = q.questionId))
+    Column(
+        Modifier.fillMaxWidth().padding(top = 20.dp).border(1.dp, Signal, RoundedCornerShape(12.dp)).heightIn(max = 380.dp)
+            .verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("${q.threadTitle} is waiting for your answer" + if (q.more > 0) ", and ${q.more} more" else "", color = Signal, fontSize = 13.sp)
+        Text(q.text, fontSize = 18.sp, lineHeight = 25.sp)
+        q.options.forEachIndexed { i, o ->
+            val on = i in picks
+            val press = if (q.multi) Modifier.toggleable(on, role = Role.Checkbox) { picks = if (on) picks - i else (picks + i).sorted() }
+            else Modifier.clickable(role = Role.Button) { send(Tap(picks = listOf(i))) }
+            Box(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(9.dp)).background(if (on) Signal else Raised).then(press).heightIn(min = 48.dp).padding(12.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) { Text(o, color = if (on) Ground else Cream) }
+        }
+        if (picks.isNotEmpty()) Big("Send ${picks.size} chosen") { send(Tap(picks = picks)) }
+        if (q.custom && picks.isEmpty()) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(typed, { typed = it }, Modifier.weight(1f), label = { Text("Type an answer") }, shape = RoundedCornerShape(12.dp))
+            if (typed.isNotBlank()) Quiet("Send") { send(Tap(text = typed)); typed = "" }
+        }
+    }
 }
 
 @Composable

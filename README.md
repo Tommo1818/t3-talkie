@@ -4,7 +4,7 @@
 
 Talk to your [T3 Code](https://t3.codes) threads through your headphones, with your phone in your pocket.
 
-Sidetone follows the threads you choose. It speaks short updates over your music, asks you an agent's questions as soon as they come up, and passes on what you say back.
+Sidetone follows the threads you choose. It speaks short updates over your music, asks you an agent's questions as soon as they come up, and passes on what you say back. Or it stays silent and sends you notifications instead.
 
 You could leave your agents alone for half an hour. They would be fine. You would not. Sidetone lets you take a healthy walk in nature while remaining, in every way that matters, at your desk.
 
@@ -33,6 +33,23 @@ There is nothing to install on your server and no API key to get.
 3. Sign in and approve Sidetone in the browser. To talk to threads that run with full access, choose **Full access**. With **Read only**, Sidetone can't reply or write its own updates.
 4. Choose the threads to follow, then use **Test my headphones** to check the sound and microphone.
 5. Press **Start walk** and lock your phone.
+
+## How it reaches you
+
+Choose under **Tell me with**. **Talk** works in all three.
+
+| Setting | What happens |
+| --- | --- |
+| Voice | It speaks updates and questions over your music |
+| Both | It speaks, and leaves a notification. During a call you only get the notification |
+| Notifications | It stays silent. You get a notification when an agent needs you or has news |
+
+- **Answering by hand:** questions have buttons for up to three options, or **Type** for your own words. You can reply to an update too. What you tap or type is sent as it is, without being read back.
+- **Status bar:** on Android 16 and newer, a walk can show as a Live Update, with a chip such as "2 busy" or "Reply?". Your phone decides whether to show it, and you can turn it off in Android's notification settings.
+- **Buzzes:** three long means an agent needs you, two short means one finished.
+- **Quick Settings:** add the Sidetone tile to start and stop a walk without opening the app.
+
+The option buttons work on a locked phone, and so does **Talk**. Typing needs it unlocked. To hide questions on the lock screen, use Android's own setting for sensitive notifications.
 
 ## How to talk to it
 

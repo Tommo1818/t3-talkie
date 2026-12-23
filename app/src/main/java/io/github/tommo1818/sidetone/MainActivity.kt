@@ -1,8 +1,12 @@
 package io.github.tommo1818.sidetone
 
 import android.Manifest
+import android.app.NotificationManager
+import android.app.StatusBarManager
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -16,10 +20,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
+import io.github.tommo1818.sidetone.core.Buzz
 import io.github.tommo1818.sidetone.core.Host
 import io.github.tommo1818.sidetone.core.Model
 import io.github.tommo1818.sidetone.core.SignedOutException
 import io.github.tommo1818.sidetone.core.T3Client
+import io.github.tommo1818.sidetone.core.Tap
+import io.github.tommo1818.sidetone.core.Tell
 import io.github.tommo1818.sidetone.core.ThreadInfo
 import io.github.tommo1818.sidetone.core.Threads
 import io.github.tommo1818.sidetone.core.WalkState
@@ -43,6 +50,10 @@ data class Ui(
     val speakWhenFinished: Boolean = true,
     val headphonesOnly: Boolean = false,
     val asides: Boolean = true,
+    val tell: Tell = Tell.Voice,
+    val buzz: Boolean = true,
+    /** Whether Android lets the app offer its Quick Settings tile. */
+    val canAddTile: Boolean = Build.VERSION.SDK_INT >= 33,
     val mic: MicChoice = MicChoice.Headphones,
     val press: PressMode = PressMode.Smart,
     val testResult: String? = null,
@@ -64,6 +75,11 @@ interface Actions {
     fun setSpeakWhenFinished(v: Boolean) {}
     fun setHeadphonesOnly(v: Boolean) {}
     fun setAsides(v: Boolean) {}
+    fun setTell(v: Tell) {}
+    fun setBuzz(v: Boolean) {}
+    fun addTile() {}
+    fun notificationSettings() {}
+    fun tap(t: Tap) {}
     fun setMic(v: MicChoice) {}
     fun setPress(v: PressMode) {}
     fun start() {}
@@ -112,7 +128,7 @@ class MainActivity : ComponentActivity(), Actions {
         ui = ui.copy(
             signedIn = store.token != null, address = store.address.orEmpty(), chosen = store.threadIds, model = store.hostModel,
             roundup = store.roundupMinutes, speakWhenFinished = store.speakWhenFinished, headphonesOnly = store.headphonesOnly,
-            asides = store.asides, voice = store.voice, voiceReady = app.voiceFiles.ready(), mic = store.mic, press = store.press,
+            asides = store.asides, tell = store.tell, buzz = store.buzz, voice = store.voice, voiceReady = app.voiceFiles.ready(), mic = store.mic, press = store.press,
         )
     }
 
@@ -183,10 +199,32 @@ class MainActivity : ComponentActivity(), Actions {
     override fun setSpeakWhenFinished(v: Boolean) { store.speakWhenFinished = v; load() }
     override fun setHeadphonesOnly(v: Boolean) { store.headphonesOnly = v; load() }
     override fun setAsides(v: Boolean) { store.asides = v; load() }
+    override fun setTell(v: Tell) { store.tell = v; load() }
+    override fun setBuzz(v: Boolean) {
+        store.buzz = v
+        load()
+        if (v) Notices(this, store).buzz(Buzz.NeedsYou)
+    }
+    override fun addTile() {
+        if (Build.VERSION.SDK_INT < 33) return
+        getSystemService(StatusBarManager::class.java).requestAddTileService(
+            ComponentName(this, WalkTile::class.java), getString(R.string.app_name), Icon.createWithResource(this, R.drawable.ic_note), mainExecutor,
+        ) {}
+    }
+    override fun notificationSettings() =
+        startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+    override fun tap(t: Tap) { WalkService.running.value?.tap(t) }
     override fun setMic(v: MicChoice) { store.mic = v; load() }
     override fun setPress(v: PressMode) { store.press = v; load() }
 
-    override fun start() = withPermission { WalkService.start(this) }
+    override fun start() = withPermission(notifications = true) {
+        if (store.tell == Tell.Notifications && !getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
+            ui = ui.copy(error = "Notifications are off for Sidetone. Allow them in Notification settings below, or choose Voice.")
+        } else {
+            ui = ui.copy(error = null)
+            WalkService.start(this)
+        }
+    }
     override fun stop() = WalkService.stop(this)
     override fun talk() { WalkService.running.value?.talk() }
 
@@ -279,13 +317,17 @@ class MainActivity : ComponentActivity(), Actions {
 
     private fun granted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
-    private fun withPermission(then: () -> Unit) {
+    private fun withPermission(notifications: Boolean = false, then: () -> Unit) {
         val wanted = buildList {
             add(Manifest.permission.RECORD_AUDIO)
             add(Manifest.permission.BLUETOOTH_CONNECT)
             if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
         }.filterNot(::granted)
-        if (Manifest.permission.RECORD_AUDIO !in wanted) {
+        val must = buildList {
+            add(Manifest.permission.RECORD_AUDIO)
+            if (notifications && Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        if (must.none { it in wanted }) {
             then()
         } else {
             afterPermission = then

@@ -28,7 +28,19 @@ class FakeVoice : Voice {
     override fun pressWindow(openForMs: Long) { window = openForMs }
 }
 
+class FakeSignals : Signals {
+    val buzzes = mutableListOf<Buzz>()
+    val alerts = mutableListOf<Alert>()
+    /** What is still on screen. */
+    val showing = linkedMapOf<String, Alert>()
+    override fun buzz(b: Buzz) { buzzes += b }
+    override fun alert(a: Alert) { alerts += a; showing[a.key] = a }
+    override fun clear(key: String) { showing -= key }
+}
+
 class FakeT3 : T3 {
+    /** Fails only what the user sends or answers. */
+    var refuse = false
     val messages = mutableListOf<Pair<String, String>>()
     var activeRun: String? = "run1"
     var question: String? = null
@@ -50,6 +62,7 @@ class FakeT3 : T3 {
     override suspend fun tool(name: String, args: JSONObject): JSONObject {
         failure?.let { throw it }
         calls += name to args
+        if (refuse && !args.has("outputSchema") && (name == "t3_thread_send" || args.optString("action") == "respond")) throw java.io.IOException("No connection")
         return when (name) {
             "t3_thread_read" -> {
                 if (args.getString("threadId") in missing) throw ToolException("thread_not_found", "gone")

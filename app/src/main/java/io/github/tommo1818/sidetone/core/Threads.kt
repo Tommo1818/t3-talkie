@@ -37,6 +37,18 @@ data class Question(
         if (exact >= 0) return values[exact]
         return if (custom || options.isEmpty()) answer else null
     }
+
+    fun encodePicks(picks: List<Int>): Any? {
+        val chosen = picks.mapNotNull { values.getOrNull(it) }
+        return if (chosen.isEmpty()) null else if (multi) JSONArray(chosen) else chosen[0]
+    }
+
+    /** A typed reply. Long lists are numbered on screen, so a bare number means that option. */
+    fun encodeTyped(text: String): Any? {
+        val n = text.trim().toIntOrNull()
+        val named = options.any { it.equals(text.trim(), ignoreCase = true) }
+        return if (n != null && !named && n in 1..options.size) encodePicks(listOf(n - 1)) else encode(text.trim())
+    }
 }
 
 data class Pending(val threadId: String, val threadTitle: String, val requestId: String, val questions: List<Question>)
