@@ -92,6 +92,7 @@ class WalkService : Service() {
         scope.cancel()
         button?.destroy()
         voice?.close()
+        app.natural.unload()
         wake?.let { if (it.isHeld) it.release() }
         walk = null
         _running.value = null

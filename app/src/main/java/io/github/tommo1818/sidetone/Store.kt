@@ -16,8 +16,11 @@ import javax.crypto.spec.GCMParameterSpec
 
 class SidetoneApp : Application() {
     val store by lazy { Store(this) }
+    val voiceFiles by lazy { VoiceFiles(java.io.File(filesDir, "voice")) }
+    val natural by lazy { NaturalVoice(voiceFiles) }
 }
 
+val Context.app get() = applicationContext as SidetoneApp
 val Context.store get() = (applicationContext as SidetoneApp).store
 
 enum class MicChoice { Headphones, Phone }
@@ -60,6 +63,10 @@ class Store(context: Context) : HostMemory {
     var speakWhenFinished: Boolean
         get() = prefs.getBoolean("finished", true)
         set(v) = prefs.edit().putBoolean("finished", v).apply()
+    /** Which natural voice, or -1 for the phone's basic one. */
+    var voice: Int
+        get() = prefs.getInt("voice", 0)
+        set(v) = prefs.edit().putInt("voice", v).apply()
     var asides: Boolean
         get() = prefs.getBoolean("asides", true)
         set(v) = prefs.edit().putBoolean("asides", v).apply()

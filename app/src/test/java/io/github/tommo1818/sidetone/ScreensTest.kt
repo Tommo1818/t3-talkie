@@ -54,6 +54,16 @@ class ScreensTest {
         assertTrue(started)
     }
 
+    @Test fun voices() {
+        var got = false; var picked = -2
+        show("voice-get", signedIn, actions = object : Actions { override fun getVoice() { got = true } })
+        rule.onNodeWithText("Get the natural voice (145 MB)").performClick()
+        assertTrue(got)
+        show("voice-pick", signedIn.copy(voiceReady = true), actions = object : Actions { override fun pickVoice(v: Int) { picked = v } })
+        rule.onNodeWithText("Oak").performClick()
+        assertTrue(picked == 5)
+    }
+
     @Test fun walk() {
         var talks = 0
         show(

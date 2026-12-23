@@ -80,12 +80,21 @@ class PhoneVoice(private val context: Context, private val store: Store, private
     private val unplugged = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             hushed = true
-            tts.stop()
+            hush()
         }
     }
 
     init {
         context.registerReceiver(unplugged, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+    }
+
+    private val natural = context.app.natural
+
+    init { if (store.voice >= 0) natural.load() }
+
+    private fun hush() {
+        tts.stop()
+        natural.stop()
     }
 
     fun headphones(): AudioDeviceInfo? =
@@ -104,6 +113,18 @@ class PhoneVoice(private val context: Context, private val store: Store, private
     }
 
     override suspend fun speak(text: String) = withContext(Dispatchers.Main) {
+        if (store.voice >= 0) {
+            val own = takeFocus(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+            try {
+                val lead = if (leavingCall) 1_000 else 250
+                if (natural.speak(text, store.voice, speechOut, lead)) {
+                    leavingCall = false
+                    return@withContext
+                }
+            } finally {
+                if (own) dropFocus()
+            }
+        }
         if (withTimeoutOrNull(5_000) { ready.await() } != true) {
             Log.w(TAG, "No text-to-speech engine")
             return@withContext
@@ -138,7 +159,7 @@ class PhoneVoice(private val context: Context, private val store: Store, private
         if (focus != null) return false
         val f = AudioFocusRequest.Builder(gain).setAudioAttributes(speechOut)
             // A call or another app needs the sound now.
-            .setOnAudioFocusChangeListener { if (it == AudioManager.AUDIOFOCUS_LOSS || it == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) tts.stop() }
+            .setOnAudioFocusChangeListener { if (it == AudioManager.AUDIOFOCUS_LOSS || it == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) hush() }
             .build()
         audio.requestAudioFocus(f)
         focus = f

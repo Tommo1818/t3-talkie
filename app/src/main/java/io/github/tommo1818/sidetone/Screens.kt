@@ -142,6 +142,7 @@ private fun SetupScreen(ui: Ui, actions: Actions, modifier: Modifier) {
 
 @Composable
 private fun Options(ui: Ui, actions: Actions) = Column(Modifier.padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+    VoiceChoice(ui, actions)
     Pick("Roundup", listOf(0, 5, 10, 20, 30), ui.roundup, { if (it == 0) "Off" else "$it min" }, actions::setRoundup)
     if (ui.asides) Text(Wry.roundup(ui.roundup), color = Muted, fontSize = 14.sp, modifier = Modifier.offset(y = (-14).dp))
     Switch("Speak when an agent finishes", "Questions are always asked straight away", ui.speakWhenFinished, actions::setSpeakWhenFinished)
@@ -171,6 +172,32 @@ private fun Options(ui: Ui, actions: Actions) = Column(Modifier.padding(top = 24
         }
     }
     Quiet("Sign out of T3", actions::signOut)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun VoiceChoice(ui: Ui, actions: Actions) = Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text("Voice", fontWeight = FontWeight.SemiBold)
+    when {
+        ui.voiceProgress != null -> {
+            Text("Downloading, ${(ui.voiceProgress * 100).toInt()}%. Keep Sidetone open.", color = Muted, fontSize = 14.sp)
+            LinearProgressIndicator({ ui.voiceProgress }, Modifier.fillMaxWidth())
+            Quiet("Cancel download", actions::cancelVoice)
+        }
+        !ui.voiceReady -> {
+            Text("It's using your phone's basic voice. The natural one runs on your phone and works offline.", color = Muted, fontSize = 14.sp, lineHeight = 20.sp)
+            Quiet("Get the natural voice (145 MB)", actions::getVoice)
+        }
+        else -> {
+            Text("Tap to hear one", color = Muted, fontSize = 14.sp)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                (NaturalVoice.NAMES.indices + -1).forEach { v ->
+                    FilterChip(ui.voice == v, { actions.pickVoice(v) }, { Text(NaturalVoice.NAMES.getOrElse(v) { "Basic" }, fontSize = 15.sp) }, Modifier.heightIn(min = 48.dp))
+                }
+            }
+        }
+    }
+    ui.voiceError?.let { Text(it, color = Alert) }
 }
 
 @Composable

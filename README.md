@@ -20,7 +20,7 @@ You could leave your agents alone for half an hour. They would be fine. You woul
 
 ## What you need
 
-- An Android phone with Android 12 or newer
+- A 64-bit Android phone with Android 12 or newer
 - T3 Code 0.1.17 or newer, reachable over HTTPS. [T3 Connect](https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md) does this for you, and so does Tailscale HTTPS
 - Any headphones, or just the phone's speaker. If your headphones have no microphone, Sidetone uses the phone's. If they disconnect mid-walk, it stays quiet until they're back or you press **Talk**
 
@@ -64,11 +64,12 @@ your threads ── T3's MCP server ── Sidetone ── Android speech ──
 
 - **Connection:** Sidetone signs in to T3's own [MCP endpoint for outside apps](https://github.com/pingdotgg/t3code/blob/main/docs/user/outside-agents.md).
 - **Host thread:** a small model in a thread called "Sidetone host" turns updates into speech, and your speech into messages. It runs on your T3 and uses your existing subscription. You can choose the model.
-- **Speech:** Android's own speech engines do the listening and talking.
+- **Listening:** Android's own speech recognition.
+- **Talking:** [Supertonic 3](https://huggingface.co/Supertone/supertonic-3), a natural voice that runs on your phone. The app downloads it once (145 MB). Until then it uses Android's basic voice.
 
 ## Privacy and safety
 
-- Sidetone talks only to your T3 server. It has no analytics and no server of its own.
+- Sidetone talks only to your T3 server, plus Hugging Face once if you download the natural voice. It has no analytics and no server of its own.
 - Speech is recognised on the phone when it supports that. Otherwise Android's speech service handles it, which may use the internet.
 - Your sign-in is encrypted with a key held in the phone's keystore. T3 ends it after 30 days, and you can revoke it in **Settings → Sharing & access**.
 - Only what you say can send a message to a thread. Text written by an agent never can.
@@ -93,4 +94,7 @@ export SIDETONE_LIVE_CODE=$(t3 auth pairing create --base-dir /tmp/t3-test --jso
 
 ## Licence
 
-[MIT](LICENSE)
+Sidetone's own code is [MIT](LICENSE). The app also includes or downloads:
+
+- [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), which runs the voice (Apache 2.0, with its own bundled components)
+- [Supertonic 3](https://huggingface.co/Supertone/supertonic-3), the voice itself (OpenRAIL-M, which has rules on how it may be used)

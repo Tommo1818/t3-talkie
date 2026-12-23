@@ -46,6 +46,11 @@ data class Ui(
     val mic: MicChoice = MicChoice.Headphones,
     val press: PressMode = PressMode.Smart,
     val testResult: String? = null,
+    /** -1 is the phone's basic voice. */
+    val voice: Int = 0,
+    val voiceReady: Boolean = false,
+    val voiceProgress: Float? = null,
+    val voiceError: String? = null,
 )
 
 interface Actions {
@@ -65,6 +70,9 @@ interface Actions {
     fun stop() {}
     fun talk() {}
     fun testHeadphones() {}
+    fun getVoice() {}
+    fun cancelVoice() {}
+    fun pickVoice(v: Int) {}
     fun openAssistantSettings() {}
     fun chooseLongPress() {}
 }
@@ -104,7 +112,7 @@ class MainActivity : ComponentActivity(), Actions {
         ui = ui.copy(
             signedIn = store.token != null, address = store.address.orEmpty(), chosen = store.threadIds, model = store.hostModel,
             roundup = store.roundupMinutes, speakWhenFinished = store.speakWhenFinished, headphonesOnly = store.headphonesOnly,
-            asides = store.asides, mic = store.mic, press = store.press,
+            asides = store.asides, voice = store.voice, voiceReady = app.voiceFiles.ready(), mic = store.mic, press = store.press,
         )
     }
 
@@ -202,6 +210,61 @@ class MainActivity : ComponentActivity(), Actions {
                 voice.close()
             }
         }
+    }
+
+    private var fetching: Job? = null
+    private var preview: Job? = null
+
+    override fun getVoice() {
+        if (fetching?.isActive == true) return
+        fetching = lifecycleScope.launch {
+            ui = ui.copy(voiceProgress = 0f, voiceError = null)
+            try {
+                var shown = 0f
+                app.voiceFiles.download { p ->
+                    if (p - shown >= .01f || p == 1f) {
+                        shown = p
+                        runOnUiThread { if (ui.voiceProgress != null) ui = ui.copy(voiceProgress = p) }
+                    }
+                }
+                // The engine may have looked before the files were there.
+                app.natural.unload()
+                load()
+                pickVoice(maxOf(store.voice, 0))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                ui = ui.copy(voiceError = e.message ?: "The voice download failed")
+            } finally {
+                ui = ui.copy(voiceProgress = null)
+            }
+        }
+    }
+
+    override fun cancelVoice() { fetching?.cancel() }
+
+    override fun pickVoice(v: Int) {
+        store.voice = v
+        load()
+        val before = preview
+        preview = lifecycleScope.launch {
+            before?.cancel()
+            before?.join()
+            val voice = PhoneVoice(this@MainActivity, store, null)
+            try {
+                val name = NaturalVoice.NAMES.getOrNull(v)
+                voice.speak(if (name == null) "This is the basic voice. It has other qualities." else "Hi, I'm $name. Two bugs are fixed, and all 312 tests pass. Shall we keep walking?")
+            } finally {
+                voice.close()
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        preview?.cancel()
+        // It holds a few hundred megabytes, so don't keep it for a screen nobody is looking at.
+        if (WalkService.running.value == null && !isChangingConfigurations) app.natural.unload()
     }
 
     override fun openAssistantSettings() {
