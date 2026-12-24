@@ -87,7 +87,7 @@ object Between {
         if (WalkService.running.value != null) return false
         c.store.recap = live
         c.store.live = null
-        if (tell) Notices(c, c.store).alert(Alert(Alert.Kind.Problem, Walk.ENDED, "Your walk was cut off", "Android closed T3 Talkie. Tap to see what happened up to then, and to start again."))
+        if (tell) Notices(c, c.store).alert(Alert(Alert.Kind.Problem, Walk.ENDED, "T3 Talkie was cut off", "Android closed it. Tap to see what happened up to then, and to start again."))
         arrange(c)
         return true
     }

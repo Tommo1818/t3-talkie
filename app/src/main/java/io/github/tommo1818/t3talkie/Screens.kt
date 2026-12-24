@@ -79,8 +79,8 @@ private fun ConnectScreen(ui: Ui, actions: Actions, modifier: Modifier) {
                 Text("Unofficial app for T3 Code", color = colours.onSurfaceVariant, style = type.titleMedium)
             }
         }
-        Text("Go outside. Bring the problem with you.", color = colours.primary, style = type.headlineMediumEmphasized)
-        Text("Hear what your T3 Code threads are doing, and answer them, with your phone in your pocket.", style = type.bodyLarge)
+        Text("Do something else. Bring the problem with you.", color = colours.primary, style = type.headlineMediumEmphasized)
+        Text("Hear what your T3 Code threads are doing, and answer them, while your hands are busy.", style = type.bodyLarge)
         Surface(Modifier.fillMaxWidth(), MaterialTheme.shapes.extraLarge, colours.surfaceContainer) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("On the computer that runs T3, type:")
@@ -126,7 +126,7 @@ private fun SetupScreen(ui: Ui, actions: Actions, modifier: Modifier) = Column(m
                 when (ui.tell) {
                     Tell.Voice -> "Speaks updates and questions. You can also answer questions on the lock screen."
                     Tell.Both -> "Speaks, and leaves a notification you can answer or reply to."
-                    Tell.Notifications -> "Stays silent and notifies you when an agent needs you or has news. Press Talk when you'd rather speak."
+                    Tell.Notifications -> "Never speaks. It notifies you when an agent needs you or has news. You can still press Talk, and it replies in writing."
                 },
             )
         }
@@ -134,11 +134,11 @@ private fun SetupScreen(ui: Ui, actions: Actions, modifier: Modifier) = Column(m
     Spacer(Modifier.height(12.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         val ready = ui.chosen.isNotEmpty() && ui.model != null
-        Box(Modifier.weight(1f)) { Big("Start walk", enabled = ready, onClick = actions::start) }
+        Box(Modifier.weight(1f)) { Big("Start", enabled = ready, onClick = actions::start) }
         if (ready) FilledTonalButton(actions::startCatchUp, ButtonDefaults.shapes(), Modifier.heightIn(min = ButtonDefaults.MediumContainerHeight)) { Text("Catch me up") }
     }
     Hint(
-        if (ui.chosen.isEmpty()) "Choose at least one thread you can't leave alone" else "Start here, lock your phone, look at a tree",
+        if (ui.chosen.isEmpty()) "Choose at least one thread you can't leave alone" else "Start here, lock your phone, get on with something",
         Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp), TextAlign.Center,
     )
 }
@@ -151,7 +151,7 @@ fun Kept(ui: Ui, actions: Actions) {
         Heading("Not sent yet")
         ui.unsent.forEach { u -> KeptCard("For ${u.title}, when T3 is back", u.text.ifBlank { "Your answer" }) { Quiet("Discard") { actions.discard(u.id) } } }
         ui.ramble?.let {
-            KeptCard("Your ramble. T3 Talkie offers to finish it on your next walk", it) {
+            KeptCard("Your ramble. T3 Talkie offers to finish it next time", it) {
                 Quiet("Copy", actions::copyRamble)
                 Quiet("Discard", actions::discardRamble)
             }
@@ -261,7 +261,7 @@ private fun WalkColumn(walk: WalkState, ui: Ui, actions: Actions, typing: Boolea
                 Quiet("Catch me up", actions::catchUp)
             }
             Quiet("Threads") { actions.open(Page.Threads) }
-            Quiet("End walk", actions::stop)
+            Quiet("Turn off", actions::stop)
         }
     }
 }

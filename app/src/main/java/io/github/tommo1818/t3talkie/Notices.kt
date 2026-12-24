@@ -39,10 +39,10 @@ class Notices(private val context: Context, private val store: Store, private va
         }
         manager.createNotificationChannels(
             listOf(
-                channel(WALK, "Walk", NotificationManager.IMPORTANCE_LOW),
+                channel(WALK, "While it's on", NotificationManager.IMPORTANCE_LOW),
                 channel(NEEDS_YOU, "Needs you", NotificationManager.IMPORTANCE_HIGH),
                 channel(UPDATES, "Updates", NotificationManager.IMPORTANCE_DEFAULT),
-                channel(SPOKEN, "Also spoken aloud", NotificationManager.IMPORTANCE_HIGH, sound = false),
+                channel(SPOKEN, "Spoken aloud, or in reply to you", NotificationManager.IMPORTANCE_HIGH, sound = false),
             ),
         )
     }
@@ -57,7 +57,7 @@ class Notices(private val context: Context, private val store: Store, private va
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         text(b, if (q != null) body(q) else s.lines.lastOrNull { it.who == Line.Who.Host }?.text)
         // Up to three buttons fit. The app has the rest.
-        val actions = (if (q != null) answers(q) else listOfNotNull(message(s))) + action("Talk", TALK) + action("End walk", STOP)
+        val actions = (if (q != null) answers(q) else listOfNotNull(message(s))) + action("Talk", TALK) + action("Turn off", STOP)
         actions.take(3).forEach(b::addAction)
         // Asks Android 16 and later to show this as a Live Update, with a chip in the status bar.
         b.extras.putBoolean("android.requestPromotedOngoing", true)
@@ -73,7 +73,11 @@ class Notices(private val context: Context, private val store: Store, private va
     // ---- Alerts ----
 
     override fun alert(a: Alert) {
+        // The app shows these too, so don't say them twice.
+        if ((a.key == Walk.REPLY || a.key == Walk.CAUGHT_UP) && MainActivity.onScreen) return
         val channel = when {
+            // It comes while the microphone may be open.
+            a.key == Walk.REPLY -> SPOKEN
             walking && store.tell == Tell.Both -> SPOKEN
             a.kind == Alert.Kind.Update -> UPDATES
             else -> NEEDS_YOU
@@ -121,7 +125,7 @@ class Notices(private val context: Context, private val store: Store, private va
     }
 
     /** The buttons stop working with the walk, so take them away. */
-    fun close() = shown.filter { it != Walk.ENDED }.forEach(::clear)
+    fun close() = shown.filter { it != Walk.ENDED && it != Walk.CAUGHT_UP }.forEach(::clear)
 
     override fun buzz(b: Buzz) {
         if (!store.buzz) return

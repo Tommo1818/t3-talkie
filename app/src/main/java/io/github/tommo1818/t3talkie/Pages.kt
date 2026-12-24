@@ -115,7 +115,7 @@ fun RecapScreen(r: Recap, ui: Ui, actions: Actions, modifier: Modifier) = Column
         RecapPart("Needs you", needs, { it.needs.orEmpty() }, actions)
         RecapPart("Finished", rest.filter { !it.working && it.news != null }, { it.news.orEmpty() }, actions)
         RecapPart("Still working", rest.filter { it.working }, { it.news ?: "Nothing finished yet" }, actions)
-        RecapPart("Nothing new", rest.filter { !it.working && it.news == null }, { "No news on this walk" }, actions)
+        RecapPart("Nothing new", rest.filter { !it.working && it.news == null }, { "No news" }, actions)
         if (r.unsent.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Heading("Not sent")
             r.unsent.forEach {
@@ -167,8 +167,8 @@ private fun Options(ui: Ui, actions: Actions) = Column(verticalArrangement = Arr
         Toggle("Dry remarks", "T3 Talkie may comment on your life choices", ui.asides, actions::setAsides),
     )
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Heading("Between walks")
-        Toggles(Toggle("Notify me without a walk", "Checks the threads you follow about every 15 minutes", ui.between, actions::setBetween))
+        Heading("While it's off")
+        Toggles(Toggle("Notify me when it's off", "Checks the threads you follow about every 15 minutes", ui.between, actions::setBetween))
         Pick("Morning catch-up", listOf(-1, 7, 8, 9), ui.morning, { if (it < 0) "Off" else "$it am" }, actions::setMorning)
         Hint("If there's news, a notification offers a two-minute summary of all your threads.")
     }
@@ -189,7 +189,7 @@ private fun Options(ui: Ui, actions: Actions) = Column(verticalArrangement = Arr
     Pick("Theme", Brightness.entries, ui.brightness, { it.name }, actions::setBrightness)
     if (ui.canAddTile) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Heading("Quick Settings")
-        Hint("Start and stop a walk from the panel you swipe down.")
+        Hint("Turn it on and off from the panel you swipe down.")
         Quiet("Add the tile", actions::addTile)
     }
     var open by remember { mutableStateOf(false) }

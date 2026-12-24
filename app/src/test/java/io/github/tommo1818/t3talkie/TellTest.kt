@@ -62,13 +62,36 @@ class TellTest {
         assertEquals(listOf("Game has a question", "Game is still waiting"), signals.alerts.map { it.title })
     }
 
-    @Test fun `talk still speaks in notification mode`() = walk(Tell.Notifications) { w ->
+    private fun assertSilent() = assertTrue(voice.log.toString(), voice.log.none { it.startsWith("say ") || it.startsWith("cue ") })
+
+    @Test fun `talk is answered in writing in notification mode`() = walk(Tell.Notifications) { w ->
         t3.host = { t3.reply("Nearly done.") }
         voice.replies += "how is it going"
-        w.talk(); advanceTimeBy(20_000)
-        assertEquals(listOf("Nearly done."), voice.spoken)
-        finish("Done"); advanceTimeBy(20_000)
-        assertEquals(1, voice.spoken.size)
+        w.talk(); advanceTimeBy(40_000)
+        assertEquals("Nearly done.", signals.showing.getValue(Walk.REPLY).text)
+        assertTrue(w.state.value.lines.any { it.who == Line.Who.Host && it.text == "Nearly done." })
+        assertSilent()
+    }
+
+    @Test fun `catching up in notification mode is written, without the microphone`() = walk(Tell.Notifications) { w ->
+        voice.inCall = true
+        t3.host = { t3.reply("Website needs you.") }
+        w.catchUp(); advanceTimeBy(30_000)
+        assertEquals("Website needs you.", signals.showing.getValue(Walk.CAUGHT_UP).text)
+        assertEquals(emptyList<String>(), voice.log)
+    }
+
+    @Test fun `nothing is ever spoken in notification mode`() = walk(Tell.Notifications) { w ->
+        t3.host = { if (it.getString("kind") == "ramble") t3.reply("An idea.", message = "Idea", thread = "t") else t3.reply("Ok.", message = "Delete the old saves", thread = "t") }
+        voice.replies += listOf("delete the old saves", "yes"); w.talk(); advanceTimeBy(40_000)
+        voice.replies += listOf("a big idea", "yes"); w.ramble(); advanceTimeBy(60_000)
+        assertEquals(2, sent().size)
+        t3.host = { t3.reply("", action = "read_aloud", thread = "t") }
+        t3.messages += "completed" to "All of it. ".repeat(100)
+        voice.replies += "read it all"; w.talk(); advanceTimeBy(40_000)
+        t3.question = "rq"; advanceTimeBy(20_000); voice.replies += "red"; w.talk(); advanceTimeBy(30_000)
+        t3.failure = java.io.IOException("no route"); advanceTimeBy(10 * 60_000L); t3.failure = null; advanceTimeBy(60_000)
+        assertSilent()
     }
 
     @Test fun `tapping an option answers at once and clears the notification`() = walk(Tell.Notifications) { w ->

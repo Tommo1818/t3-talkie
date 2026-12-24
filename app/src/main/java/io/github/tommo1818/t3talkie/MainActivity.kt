@@ -152,6 +152,12 @@ interface Actions {
 }
 
 class MainActivity : ComponentActivity(), Actions {
+    companion object {
+        /** Whether the user is looking at the app. */
+        var onScreen = false
+            private set
+    }
+
     private var ui by mutableStateOf(Ui())
     private var signingIn: Job? = null
     private var afterPermission: (() -> Unit)? = null
@@ -200,6 +206,7 @@ class MainActivity : ComponentActivity(), Actions {
 
     override fun onResume() {
         super.onResume()
+        onScreen = true
         // The rest may have been sent, or added to, in the background.
         load()
         // T3 may have signed us out during a walk.
@@ -288,7 +295,7 @@ class MainActivity : ComponentActivity(), Actions {
         } else if (walk == null || walk.unfollow(id)) {
             store.threadIds -= id
         } else {
-            ui = ui.copy(error = "A walk needs at least one thread. Follow another first, or end the walk.")
+            ui = ui.copy(error = "T3 Talkie needs at least one thread while it's on. Follow another first, or turn it off.")
         }
         load()
     }
@@ -519,7 +526,7 @@ class MainActivity : ComponentActivity(), Actions {
         store.voice = v
         load()
         val name = NaturalVoice.NAMES.getOrNull(v)
-        sample(if (name == null) "This is the basic voice. It has other qualities." else "Hi, I'm $name. Two bugs are fixed, and all 312 tests pass. Shall we keep walking?")
+        sample(if (name == null) "This is the basic voice. It has other qualities." else "Hi, I'm $name. Two bugs are fixed, and all 312 tests pass. Shall we keep going?")
     }
 
     private fun sample(words: String) {
@@ -534,6 +541,11 @@ class MainActivity : ComponentActivity(), Actions {
                 voice.close()
             }
         }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        onScreen = false
     }
 
     override fun onStop() {

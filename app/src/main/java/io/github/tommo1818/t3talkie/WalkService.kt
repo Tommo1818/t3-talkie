@@ -119,7 +119,7 @@ class WalkService : Service() {
         walk = null
         _running.value = null
         if (w != null) {
-            if (!meant && !stopping) Notices(this, store).alert(Alert(Alert.Kind.Problem, Walk.ENDED, "Your walk was cut off", "Android stopped it. Tap to see what happened up to then, and to start again."))
+            if (!meant && !stopping) Notices(this, store).alert(Alert(Alert.Kind.Problem, Walk.ENDED, "T3 Talkie was cut off", "Android stopped it. Tap to see what happened up to then, and to start again."))
             Between.arrange(this, walking = false)
         }
         stopping = false

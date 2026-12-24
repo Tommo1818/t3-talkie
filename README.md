@@ -1,12 +1,12 @@
 # T3 Talkie
 
-**Go outside. Bring the problem with you.**
+**Do something else. Bring the problem with you.**
 
-Talk to your [T3 Code](https://t3.codes) threads through your headphones, with your phone in your pocket.
+Talk to your [T3 Code](https://t3.codes) threads through your headphones or car, while you do the housework, drive, cook, exercise or go outside.
 
 T3 Talkie follows the threads you choose. It speaks short updates over your music, asks you an agent's questions as soon as they come up, and passes on what you say back. Or it stays silent and sends you notifications instead.
 
-You could leave your agents alone for half an hour. They would be fine. You would not. T3 Talkie lets you take a healthy walk in nature while remaining, in every way that matters, at your desk.
+You could leave your agents alone for half an hour. They would be fine. You would not. T3 Talkie lets you get on with your life while remaining, in every way that matters, at your desk.
 
 > T3 Talkie is unofficial. It is not made, endorsed or supported by T3 Tools.
 
@@ -15,16 +15,16 @@ You could leave your agents alone for half an hour. They would be fine. You woul
 <p>
 <img src="docs/connect.png" width="250" alt="Signing in to T3">
 <img src="docs/setup.png" width="250" alt="Choosing threads to follow">
-<img src="docs/walk.png" width="250" alt="Answering a question on a walk">
+<img src="docs/talk.png" width="250" alt="Answering a question">
 <img src="docs/thread.png" width="250" alt="Reading and replying to one thread">
-<img src="docs/recap.png" width="250" alt="What happened on the walk">
+<img src="docs/recap.png" width="250" alt="What happened while it was on">
 </p>
 
 ## What you need
 
 - A 64-bit Android phone with Android 12 or newer
 - T3 Code 0.1.17 or newer, reachable over HTTPS. [T3 Connect](https://github.com/pingdotgg/t3code/blob/main/docs/user/remote-access.md) does this for you, and so does Tailscale HTTPS
-- Any headphones, or just the phone's speaker. If your headphones have no microphone, T3 Talkie uses the phone's. If they disconnect mid-walk, it stays quiet until they're back or you press **Talk**
+- Any headphones, or just the phone's speaker. If your headphones have no microphone, T3 Talkie uses the phone's. If they disconnect while it's on, it stays quiet until they're back or you press **Talk**
 
 There is nothing to install on your server and no API key to get.
 
@@ -34,7 +34,7 @@ There is nothing to install on your server and no API key to get.
 2. On the computer that runs T3, run `t3 mcp url`. Put that address into T3 Talkie.
 3. Sign in and approve T3 Talkie in the browser. To talk to threads that run with full access, choose **Full access**. With **Read only**, T3 Talkie can't reply or write its own updates.
 4. Choose the threads to follow, then use **Test my headphones** to check the sound and microphone.
-5. Press **Start walk** and lock your phone.
+5. Press **Start** and lock your phone.
 
 The voice, roundups, colours and everything else are behind the settings button.
 
@@ -46,13 +46,13 @@ Choose under **Tell me with**. **Talk** works in all three.
 | --- | --- |
 | Voice | It speaks updates and questions over your music |
 | Both | It speaks, and leaves a notification. During a call you only get the notification |
-| Notifications | It stays silent. You get a notification when an agent needs you or has news |
+| Notifications | It never speaks. You get a notification when an agent needs you or has news. If you press **Talk**, a tone tells you it's listening, and it replies in writing |
 
 - **Answering by hand:** questions have buttons for up to three options, or type your own words. When three options leave no room for a typing button, the third moves into **Other**. What you tap or type is sent as it is, without being read back.
-- **Typing to a thread:** during a walk, use the box at the bottom of the app to answer a question or message any thread you follow. From notifications, **Reply** answers an update, and **Message** on the walk's own notification writes to the thread with the latest news. A thread that's waiting for an answer can't take other messages until it gets one.
-- **Status bar:** on Android 16 and newer, a walk can show as a Live Update, with a chip such as "2 busy" or "Reply?". Your phone decides whether to show it, and you can turn it off in Android's notification settings.
+- **Typing to a thread:** while it's on, use the box at the bottom of the app to answer a question or message any thread you follow. From notifications, **Reply** answers an update, and **Message** on T3 Talkie's own notification writes to the thread with the latest news. A thread that's waiting for an answer can't take other messages until it gets one.
+- **Status bar:** on Android 16 and newer, T3 Talkie can show as a Live Update, with a chip such as "2 busy" or "Reply?". Your phone decides whether to show it, and you can turn it off in Android's notification settings.
 - **Buzzes:** three long means an agent needs you, two short means one finished.
-- **Quick Settings:** add the T3 Talkie tile to start and stop a walk without opening the app.
+- **Quick Settings:** add the T3 Talkie tile to turn it on and off without opening the app.
 
 The option buttons work on a locked phone, and so does **Talk**. Typing needs it unlocked. To hide questions on the lock screen, use Android's own setting for sensitive notifications.
 
@@ -71,7 +71,7 @@ The option buttons work on a locked phone, and so does **Talk**. Typing needs it
 | "Catch me up" | It sums up every thread that has moved since last time, in about two minutes |
 | "Say that again", "Never mind" | It repeats itself, or stops listening |
 
-You can do most of this by hand too. **Threads** on the walk screen changes who you follow, and the arrow beside a thread opens its messages, where you can read back, reply or stop its agent. That works without a walk as well.
+You can do most of this by hand too. **Threads** on the main screen changes who you follow, and the arrow beside a thread opens its messages, where you can read back, reply or stop its agent. That works while it's off as well.
 
 New threads use the project's default model in T3, or the last one you used if it has none.
 
@@ -83,20 +83,24 @@ Press **Ramble**, or say it, and talk for up to 15 minutes. Pauses of up to 12 s
 
 What you say, type or tap is kept and sent when T3 is back, once. Anything it hadn't understood yet, it checks with you first. A message that has waited more than 12 hours isn't sent.
 
-### Between walks
+### While it's off
 
-Under **Between walks** in settings you can turn on:
+Under **While it's off** in settings you can turn on:
 
-- **Notify me without a walk:** checks the threads you follow about every 15 minutes, the shortest Android allows, and notifies you if one needs you or has finished.
+- **Notify me when it's off:** checks the threads you follow about every 15 minutes, the shortest Android allows, and notifies you if one needs you or has finished.
 - **Morning catch-up:** a notification at 7, 8 or 9 if there's news. Tap it to hear the summary.
 
-If Android closes T3 Talkie during a walk, a notification says so and the recap is kept.
+If Android closes T3 Talkie while it's on, a notification says so and the recap is kept.
+
+### Driving
+
+Set it up before you set off, choose **Voice**, and answer by talking, not tapping. Follow the law where you are, and leave anything that needs thought until you've parked.
 
 ### Watch and car
 
 Questions and updates appear on a Wear OS watch, where you can pick an option, dictate a reply or press **Talk**. There is no separate watch app. Android Auto can read them out and take a spoken reply. Because T3 Talkie isn't from Google Play, turn on **Unknown sources** in Android Auto's developer settings first.
 
-When a walk ends, the app shows what needs you, what finished and what you sent.
+When you turn it off, the app shows what needs you, what finished and what you sent.
 
 ## Colours
 
@@ -119,7 +123,7 @@ Permission prompts can't be approved by voice, because a misheard yes could do r
 
 ## Is this good for me?
 
-Unclear. The app counts how many times you check in on each walk and has opinions about it. You can turn off **Dry remarks**. You can also turn off the app and hear a bird.
+Unclear. The app counts how many times you check in each time and has opinions about it. You can turn off **Dry remarks**. You can also turn off the app and hear yourself think.
 
 Joking aside: if you're finding it hard to stop, or it's hurting your sleep, your work or the people around you, take a real break and talk to someone you trust.
 

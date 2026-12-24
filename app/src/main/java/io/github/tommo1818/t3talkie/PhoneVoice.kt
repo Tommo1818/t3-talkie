@@ -92,7 +92,7 @@ class PhoneVoice(private val context: Context, private val store: Store, private
 
     private val natural = context.app.natural
 
-    // In notification mode it may never speak, so it isn't worth the memory until it does.
+    // In notification mode it never speaks, so it isn't worth the memory.
     init { if (store.voice >= 0 && store.tell != Tell.Notifications) natural.load() }
 
     private fun hush() {

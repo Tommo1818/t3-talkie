@@ -19,8 +19,8 @@ android {
         applicationId = "io.github.tommo1818.t3talkie"
         minSdk = 31
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.5.0"
+        versionCode = 8
+        versionName = "0.5.1"
         // The voice engine is 25 MB per processor type, and phones on Android 12 and up are nearly all this one.
         ndk { abiFilters += "arm64-v8a" }
     }

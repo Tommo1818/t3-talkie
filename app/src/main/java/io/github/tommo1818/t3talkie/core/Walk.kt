@@ -124,7 +124,7 @@ class Walk(
     private val wake = Channel<Unit>(Channel.CONFLATED)
     /** Something to look at soon, but not worth interrupting speech for. */
     private val nudge = Channel<Unit>(Channel.CONFLATED)
-    /** The user started a conversation by voice, so speaking is fine even in notification mode. */
+    /** The user started this, so in notification mode they get the reply as a notification. */
     private var talking = false
     private val silent get() = settings.tell == Tell.Notifications
     private val alerts get() = settings.tell != Tell.Voice
@@ -563,7 +563,7 @@ class Walk(
         try {
             guarded {
                 val want = wants.tryReceive().getOrNull()
-                if (want == null || voice.busy()) onPress() else if (want == Want.Ramble) ramblingOn() else briefing()
+                if (want == null || voice.busy() && !(silent && want == Want.CatchUp)) onPress() else if (want == Want.Ramble) ramblingOn() else briefing()
             }
         } finally {
             talking = false
@@ -632,7 +632,9 @@ class Walk(
         if (gone) chime()
     }
 
-    private suspend fun chime() { if (!silent && !voice.busy()) voice.cue(Cue.Sent) }
+    private suspend fun chime() { if (!voice.busy()) cue(Cue.Sent) }
+
+    private suspend fun cue(c: Cue) { if (!silent) voice.cue(c) }
 
     /** Returns false if it has to wait for a signal. */
     private suspend fun submit(p: Pending, answers: Map<String, Any>): Boolean {
@@ -680,14 +682,14 @@ class Walk(
                 skip = false
                 asked += p.requestId
                 answers[q.id] = hearAnswer(p, q) ?: run {
-                    voice.cue(Cue.Unanswered)
+                    cue(Cue.Unanswered)
                     note("Waiting for your answer")
                     return
                 }
                 showOpen()
             }
             if (submit(p, answers)) {
-                voice.cue(Cue.Sent)
+                cue(Cue.Sent)
                 say("Answered: ${spoken(answers)}")
             } else {
                 say("I can't reach T3, so I've kept your answer. It will go when I'm back.")
@@ -861,7 +863,7 @@ class Walk(
 
     private suspend fun confirmSent(gone: Boolean, words: String = "Sent.") {
         if (gone) {
-            voice.cue(Cue.Sent)
+            cue(Cue.Sent)
             say(words)
         } else {
             say("I can't reach T3, so I've kept it. It will go when I'm back.")
@@ -941,10 +943,10 @@ class Walk(
 
     /** A spoken summary of every thread that moved since the last one. */
     private suspend fun briefing() {
-        say("Let me see what's happened.")
+        if (!silent) say("Let me see what's happened.")
         val since = shelf.caughtUpAt.takeIf { it > 0 } ?: (now() - DAY_MS)
         val moved = threads.list().filter { it.updatedAt > since || it.waiting || it.status == "running" }.sortedByDescending { it.waiting }.take(MOST_THREADS)
-        if (moved.isEmpty()) return say("Nothing has changed since your last catch-up.").let {}
+        if (moved.isEmpty()) return tellCaughtUp("Nothing has changed since your last catch-up.")
         val read = coroutineScope {
             moved.map { t -> async { try { threads.digest(t.id, messages = 4, activity = false, chars = 1_200).put("needs_user", t.waiting) } catch (_: ToolException) { null } } }.awaitAll().filterNotNull()
         }
@@ -959,9 +961,19 @@ class Walk(
         news.clear()
         finished.clear()
         lastRoundup = now()
-        for (part in chunks(text)) if (say(part)) break
-        converse(settings.answerWaitMs)
+        tellCaughtUp(text)
+        // Reading it is not a reason to open the microphone.
+        if (!silent) converse(settings.answerWaitMs)
     }
+
+    private suspend fun tellCaughtUp(text: String) {
+        if (!silent) return sayAll(text).let {}
+        line(Line.Who.Host, text)
+        signals.alert(Alert(Alert.Kind.Update, CAUGHT_UP, "Your catch-up", text))
+    }
+
+    /** Says a long text in parts, so a press can stop it. Returns true if one did. */
+    private suspend fun sayAll(text: String): Boolean = if (silent) say(speakable(text, Int.MAX_VALUE)) else chunks(text).any { say(it) }
 
     /** Projects and other threads, so the user can name them. */
     private suspend fun JSONObject.elsewhere(): JSONObject {
@@ -1005,7 +1017,7 @@ class Walk(
                 follow(id, fromStart = true)
                 sent += Recap.Sent("New thread $where", agreed.text)
                 note("Started a thread $where: ${agreed.text}")
-                voice.cue(Cue.Sent)
+                cue(Cue.Sent)
                 say("Started. I'll follow it.")
             }
             HostReply.Action.Stop -> {
@@ -1022,7 +1034,7 @@ class Walk(
                 if (answer != Consent.Yes) return tell("Okay, I'll let it carry on.")
                 threads.interrupt(it.id)
                 note("Stopped ${it.title}")
-                voice.cue(Cue.Sent)
+                cue(Cue.Sent)
                 say("Stopped.")
             }
             HostReply.Action.Follow -> {
@@ -1033,14 +1045,14 @@ class Walk(
             }
             HostReply.Action.Unfollow -> {
                 val it = target ?: return tell("Which thread should I stop following?")
-                if (!unfollow(it.id)) return tell("That's the only thread I'm following, so end the walk instead.")
+                if (!unfollow(it.id)) return tell("That's the only thread I'm following, so turn me off instead.")
                 note("No longer following ${it.title}")
                 say("Okay, I'll leave ${it.title} alone.")
             }
             HostReply.Action.ReadAloud -> {
                 val id = reply.threadId?.takeIf { known(it) != null } ?: looks.keys.singleOrNull() ?: return tell("Which thread should I read?")
                 val text = threads.latest(id) ?: return tell("${known(id)} hasn't said anything yet.")
-                for (part in chunks(text)) if (say(part)) return
+                sayAll(text)
             }
             HostReply.Action.Ramble -> ramblingOn()
             HostReply.Action.CatchUp -> briefing()
@@ -1105,10 +1117,10 @@ class Walk(
 
     private suspend fun think(input: JSONObject, waitMs: Long = 45_000, maxSpeech: Int = 900): HostReply {
         phase(Phase.Thinking)
-        voice.cue(Cue.Thinking)
+        cue(Cue.Thinking)
         return coroutineScope {
             // Silence sounds like it stopped working.
-            val ticking = launch { while (true) { delay(STILL_THINKING_MS); voice.cue(Cue.Thinking) } }
+            val ticking = launch { while (true) { delay(STILL_THINKING_MS); cue(Cue.Thinking) } }
             try {
                 // A press while waiting is impatience; the reply is about to be spoken.
                 host.turn(input, waitMs, maxSpeech).also { press.tryReceive() }
@@ -1123,8 +1135,10 @@ class Walk(
     /** Returns true if a press cut it short. */
     private suspend fun say(text: String): Boolean {
         if (text.isBlank()) return false
-        if (silent && !talking) {
+        if (silent) {
+            // Never aloud, even in a conversation the user started by voice.
             line(Line.Who.Host, text)
+            if (talking) signals.alert(Alert(Alert.Kind.Update, REPLY, "T3 Talkie", text))
             return false
         }
         if (!taps.isEmpty || !wants.isEmpty) throw Tapped()
@@ -1147,7 +1161,8 @@ class Walk(
         voice.pressWindow(if (long) 20 * 60_000L else 5 * 60_000L)
         var words = ""
         val said = coroutineScope {
-            val job = async { voice.listen(waitMs, long) { words = it; sofar(it) }.orEmpty() }
+            // Reading what it wrote takes longer than having heard it.
+            val job = async { voice.listen(if (silent) waitMs + READING_MS else waitMs, long) { words = it; sofar(it) }.orEmpty() }
             var done = false
             var heard: String? = null
             while (heard == null) {
@@ -1205,6 +1220,10 @@ class Walk(
     companion object {
         /** The last alert before a walk stops by itself, which should outlive it. */
         const val ENDED = "ended"
+        /** What it says back in notification mode. */
+        const val REPLY = "reply"
+        const val CAUGHT_UP = "caught-up"
+        private const val READING_MS = 5_000L
         private const val OFFLINE = "offline"
         private const val CATALOG_MS = 5 * 60_000L
         private const val DOUBLE_PRESS_MS = 500L

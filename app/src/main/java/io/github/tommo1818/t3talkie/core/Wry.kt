@@ -6,9 +6,9 @@ package io.github.tommo1818.t3talkie.core
  */
 object Wry {
     private val greetings = listOf(
-        "Enjoy the trees. I'll talk over them.",
-        "You're outside now. Well done. Anyway.",
-        "Fresh air and a running commentary. Just as nature intended.",
+        "Carry on with what you were doing. I'll talk over it.",
+        "You're away from your desk. Well done. Anyway.",
+        "Your day, now with a running commentary.",
         "The agents said they'd be fine without you. We both know that isn't the point.",
         "Think of this as a break. Nobody else will.",
     )
@@ -18,17 +18,17 @@ object Wry {
     fun checkIns(n: Int) = when (n) {
         0 -> "No check-ins yet. Suspiciously healthy."
         1 -> "1 check-in. You could stop here."
-        in 2..4 -> "$n check-ins. The trees have noticed."
-        in 5..9 -> "$n check-ins. This was meant to be a walk."
+        in 2..4 -> "$n check-ins. Whatever you were doing has noticed."
+        in 5..9 -> "$n check-ins. You were meant to be doing something else."
         in 10..19 -> "$n check-ins. You've brought the desk with you."
         else -> "$n check-ins. The agents would like some space."
     }
 
     fun recap(minutes: Int, checkIns: Int) = when {
-        minutes < 2 -> "That was barely a door opening."
+        minutes < 2 -> "That was barely worth starting."
         checkIns == 0 -> "Not one check-in. Who are you?"
-        checkIns >= minutes -> "$checkIns check-ins in $minutes minutes. The walk was incidental."
-        else -> "$checkIns check-in${if (checkIns == 1) "" else "s"} in $minutes minutes. Your legs were there too."
+        checkIns >= minutes -> "$checkIns check-ins in $minutes minutes. Everything else was incidental."
+        else -> "$checkIns check-in${if (checkIns == 1) "" else "s"} in $minutes minutes. You did something else as well, presumably."
     }
 
     fun roundup(minutes: Int) = when (minutes) {

@@ -38,7 +38,7 @@ class NoticesTest {
         assertTrue(n.flags and Notification.FLAG_ONGOING_EVENT != 0)
         assertEquals("Following your threads", n.extras.getString(Notification.EXTRA_TITLE))
         assertFalse(n.extras.getBoolean(Notification.EXTRA_COLORIZED))
-        assertEquals(listOf("Talk", "End walk"), n.names())
+        assertEquals(listOf("Talk", "Turn off"), n.names())
         for (p in Phase.entries) for (q in listOf(null, open)) assertTrue((Notices.chip(WalkState(p, question = q)) ?: "").length <= 6)
     }
 
@@ -56,7 +56,7 @@ class NoticesTest {
     @Test fun theCardCanMessageTheLatestThread() {
         val s = WalkState(Phase.Watching, threads = listOf(Followed("a", "Shop"), Followed("b", "Game"), Followed("c", "Site", waiting = true)), latest = "b")
         val n = notices.card(s)
-        assertEquals(listOf("Message", "Talk", "End walk"), n.names())
+        assertEquals(listOf("Message", "Talk", "Turn off"), n.names())
         assertEquals("Message Game", n.actions[0].remoteInputs.single().label)
         assertTrue(n.actions[0].isAuthenticationRequired)
         // News from another thread must not redirect what is being typed.
@@ -67,7 +67,7 @@ class NoticesTest {
 
     @Test fun longListsAreNumberedInstead() {
         val n = notices.card(WalkState(question = open.copy(options = listOf("A", "B", "C", "D"), more = 1)))
-        assertEquals(listOf("Type", "Talk", "End walk"), n.names())
+        assertEquals(listOf("Type", "Talk", "Turn off"), n.names())
         assertEquals("Which colour?\n1. A\n2. B\n3. C\n4. D\n1 more waiting", n.big())
         val three = notices.card(WalkState(question = open.copy(options = listOf("A", "B", "C"))))
         assertEquals(listOf("A", "B", "Other"), three.names())
@@ -164,7 +164,7 @@ class NoticesTest {
         val c = Robolectric.buildService(WalkService::class.java).create()
         // Android brings a closed service back with no intent.
         c.get().onStartCommand(null, 0, 1); c.destroy()
-        assertEquals("Your walk was cut off", shown(Walk.ENDED).extras.getString(Notification.EXTRA_TITLE))
+        assertEquals("T3 Talkie was cut off", shown(Walk.ENDED).extras.getString(Notification.EXTRA_TITLE))
         assertEquals(r, app.store.recap); assertNull(app.store.live)
         assertFalse(Between.rescue(app))
     }

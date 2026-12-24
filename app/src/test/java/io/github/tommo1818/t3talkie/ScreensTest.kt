@@ -75,7 +75,7 @@ class ScreensTest {
     @Test fun setup() {
         var started = false
         show("setup", signedIn.copy(palette = Palette.Moss), actions = object : Actions { override fun start() { started = true } })
-        rule.onNodeWithText("Start walk").performClick()
+        rule.onNodeWithText("Start").performClick()
         assertTrue(started)
     }
 
@@ -337,7 +337,7 @@ class ScreensTest {
             override fun setMorning(hour: Int) { done += hour }
         }
         show("settings-talk", settings, scrollTo = "Roundup", actions = actions)
-        for (s in listOf("Fast", "Longer", "Notify me without a walk", "8 am")) rule.onNodeWithText(s).performScrollTo().performClick()
+        for (s in listOf("Fast", "Longer", "Notify me when it's off", "8 am")) rule.onNodeWithText(s).performScrollTo().performClick()
         assertEquals(listOf<Any>(1.2f, 4_000L, true, 8), done)
         show("settings-between", settings, scrollTo = "Notification settings", actions = actions)
     }
