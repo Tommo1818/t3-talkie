@@ -1,7 +1,9 @@
 package io.github.tommo1818.t3talkie
 
 import io.github.tommo1818.t3talkie.core.*
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -13,10 +15,16 @@ class FakeVoice : Voice {
     var window = 0L
     val spoken get() = log.filter { it.startsWith("say ") }.map { it.drop(4) }
     override suspend fun speak(text: String) { log += "say $text"; delay(1_000) }
-    override suspend fun listen(waitMs: Long): String? {
-        log += "listen"
+    /** Keeps "talking" until the button ends it. */
+    var untilFinished = false
+    private var finish: CompletableDeferred<Unit>? = null
+    override fun finish() { log += "finish"; finish?.complete(Unit) }
+    override suspend fun listen(waitMs: Long, long: Boolean, sofar: (String) -> Unit): String? {
+        log += if (long) "listen long" else "listen"
+        val done = CompletableDeferred<Unit>().also { finish = it }
         val r = replies.removeFirstOrNull().orEmpty()
-        delay(if (r.isEmpty()) waitMs else 500)
+        if (r.isNotEmpty()) sofar(r.substringBefore(","))
+        withTimeoutOrNull(if (r.isEmpty()) waitMs else if (untilFinished) 600_000 else 500) { done.await() }
         return r.ifEmpty { null }
     }
     override suspend fun cue(cue: Cue) { log += "cue $cue" }
@@ -41,6 +49,10 @@ class FakeSignals : Signals {
 class FakeT3 : T3 {
     /** Fails only what the user sends or answers. */
     var refuse = false
+    /** T3 is there, but says no. */
+    var reject = false
+    /** Only the host can't be reached. */
+    var hostFailure: Exception? = null
     val messages = mutableListOf<Pair<String, String>>()
     var activeRun: String? = "run1"
     var question: String? = null
@@ -55,6 +67,13 @@ class FakeT3 : T3 {
     var host: (JSONObject) -> JSONObject = { reply("ok") }
     val hostInputs = mutableListOf<JSONObject>()
 
+    /** Cuts texts the way T3 does. */
+    private fun cut(item: JSONObject, args: JSONObject, from: Int) {
+        val text = item.getString("text"); val end = minOf(text.length, from + args.optInt("maxCharsPerItem", 500))
+        item.put("text", text.substring(from, end)).put("textTruncated", end < text.length)
+        if (end < text.length) item.put("nextTextOffset", end)
+    }
+
     fun reply(speech: String, message: String? = null, thread: String? = null, answer: String? = null, confirm: Boolean = false, expects: Boolean = false, action: String? = null, project: String? = null): JSONObject =
         JSONObject().put("speech", speech).put("message", message ?: JSONObject.NULL).put("thread_id", thread ?: JSONObject.NULL)
             .put("answer", answer ?: JSONObject.NULL).put("confirm", confirm).put("expects_reply", expects)
@@ -66,10 +85,14 @@ class FakeT3 : T3 {
         failure?.let { throw it }
         calls += name to args
         if (refuse && !args.has("outputSchema") && (name == "t3_thread_send" || args.optString("action") == "respond")) throw java.io.IOException("No connection")
+        if (reject && !args.has("outputSchema") && (name == "t3_thread_send" || args.optString("action") == "respond")) throw ToolException("no", "No thanks")
+        if (args.has("outputSchema")) hostFailure?.let { throw it }
         return when (name) {
             "t3_thread_read" -> {
                 if (args.getString("threadId") in missing) throw ToolException("thread_not_found", "gone")
                 if (args.has("beforePosition")) return JSONObject().put("thread", JSONObject().put("title", "Game")).put("items", JSONArray())
+                if (args.has("itemId")) return JSONObject().put("items", JSONArray().put(JSONObject().put("text", messages[args.getString("itemId").drop(1).toInt()].second).also { cut(it, args, args.getInt("textOffset")) }))
+                if (args.optString("view") == "activity") return JSONObject().put("items", JSONArray("""[{"position":1,"type":"file_change","title":"Edited login.kt"}]"""))
                 val after = args.optInt("afterPosition", -1)
                 JSONObject().put("hasMore", false).put(
                     "thread",
@@ -77,7 +100,7 @@ class FakeT3 : T3 {
                         .put("link", "[Game](t3-thread://v2/env/mcp:1)").put("pendingRequestCount", (if (question == null) 0 else 1) + approvals)
                         .put("pendingQuestionRequestIds", JSONArray(listOfNotNull(question.takeUnless { quietQuestion }))),
                 ).put("items", JSONArray(messages.mapIndexedNotNull { i, (status, text) ->
-                    if (i <= after) null else JSONObject().put("position", i).put("type", "assistant_message").put("status", status).put("text", text)
+                    if (i <= after) null else JSONObject().put("position", i).put("type", "assistant_message").put("status", status).put("itemId", "m$i").put("text", text).also { cut(it, args, 0) }
                 }))
             }
             "t3_pending_request" -> when (args.getString("action")) {
@@ -87,7 +110,7 @@ class FakeT3 : T3 {
             }
             "t3_thread_interrupt" -> JSONObject().also { activeRun = null }
             "t3_project_list" -> JSONObject("""{"projects":[{"id":"s","title":"No project","workspaceRoot":"/x/.t3/scratch"},{"id":"p","title":"Shop","workspaceRoot":"/x/shop"},{"id":"old","title":"Old","deletedAt":"2026"}],"nextCursor":null}""")
-            "t3_thread_list" -> if (args.has("projectId")) JSONObject("""{"threads":[{"threadId":"h","title":"T3 Talkie host","providerInstanceId":"a","model":"small"}]}""") else JSONObject("""{"threads":[{"threadId":"t","title":"Game"},{"threadId":"w","title":"Website","providerInstanceId":"a","model":"big"},{"threadId":"h","title":"Sidetone host"}]}""")
+            "t3_thread_list" -> if (args.has("projectId")) JSONObject("""{"threads":[{"threadId":"h","title":"T3 Talkie host","providerInstanceId":"a","model":"small"}]}""") else JSONObject("""{"threads":[{"threadId":"t","title":"Game"},{"threadId":"w","title":"Website","updatedAt":"2026-12-24T08:00:00Z","waitingForInput":true,"providerInstanceId":"a","model":"big"},{"threadId":"h","title":"Sidetone host"}]}""")
             "t3_thread_launch", "t3_thread_send" -> {
                 if (name == "t3_thread_launch" && !defaultModel && !args.has("modelSelection")) throw ToolException("invalid", "Pass modelSelection: the project has no default model.")
                 if (args.has("outputSchema")) hostInputs += JSONObject(args.getString("message").let { it.substring(it.indexOf("\n{") + 1) })

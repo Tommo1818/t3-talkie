@@ -65,9 +65,36 @@ The option buttons work on a locked phone, and so does **Talk**. Typing needs it
 | "Follow the database thread too" | You hear about it from now on |
 | "Leave the website alone" | You stop hearing about it, and its agent carries on |
 
-You can do all of this by hand too. **Threads** on the walk screen changes who you follow, and the arrow beside a thread opens its messages, where you can read back, reply or stop its agent. That works without a walk as well.
+| "What did it change?" | It reads back through the thread, including files changed and commands run, and tells you |
+| "Read me the whole thing" | It reads the agent's latest message in full. Press to stop |
+| "Let me ramble" | You think out loud for as long as you like. See below |
+| "Catch me up" | It sums up every thread that has moved since last time, in about two minutes |
+| "Say that again", "Never mind" | It repeats itself, or stops listening |
+
+You can do most of this by hand too. **Threads** on the walk screen changes who you follow, and the arrow beside a thread opens its messages, where you can read back, reply or stop its agent. That works without a walk as well.
 
 New threads use the project's default model in T3, or the last one you used if it has none.
+
+### Rambling
+
+Press **Ramble**, or say it, and talk for up to 15 minutes. Pauses of up to 12 seconds are fine. Press the button when you're done. T3 Talkie turns it into a brief, tells you the short version, and sends it to a thread or starts a new one if you say yes. The agent gets your original words under the brief. If anything goes wrong, the words are kept in the app.
+
+### If you lose signal
+
+What you say, type or tap is kept and sent when T3 is back, once. Anything it hadn't understood yet, it checks with you first. A message that has waited more than 12 hours isn't sent.
+
+### Between walks
+
+Under **Between walks** in settings you can turn on:
+
+- **Notify me without a walk:** checks the threads you follow about every 15 minutes, the shortest Android allows, and notifies you if one needs you or has finished.
+- **Morning catch-up:** a notification at 7, 8 or 9 if there's news. Tap it to hear the summary.
+
+If Android closes T3 Talkie during a walk, a notification says so and the recap is kept.
+
+### Watch and car
+
+Questions and updates appear on a Wear OS watch, where you can pick an option, dictate a reply or press **Talk**. There is no separate watch app. Android Auto can read them out and take a spoken reply. Because T3 Talkie isn't from Google Play, turn on **Unknown sources** in Android Auto's developer settings first.
 
 When a walk ends, the app shows what needs you, what finished and what you sent.
 
@@ -83,9 +110,10 @@ T3 Talkie takes its colours from your wallpaper. Under **Colours** you can choos
 | You missed the question | Press play/pause on your headphones and answer. It also reminds you at the next roundup |
 | It just spoke | Press play/pause within 15 seconds to reply |
 | It's still talking | Press to cut in |
+| You've finished talking | Press to send it straight away, or just stop. It waits 2.5 seconds, or longer if you choose |
 | Any time | Hold the headphone button, once T3 Talkie is your phone's digital assistant. Or press **Talk** in the notification |
 
-You can answer a question with an option ("the second one"), in your own words, or with a question of your own ("what's the difference?"). Anything that deletes, pushes, merges, deploys or costs money is read back first, and only sent if you say yes.
+You can answer a question with an option ("the second one"), in your own words, or with a question of your own ("what's the difference?"). Anything that deletes, pushes, merges, deploys or costs money is read back first, and only sent if you say yes. You can also ask for a change: "yes, but don't touch the tests".
 
 Permission prompts can't be approved by voice, because a misheard yes could do real damage. T3 Talkie tells you about them, and **Open in T3** takes you to the right thread.
 
@@ -105,7 +133,7 @@ your threads ── T3's MCP server ── T3 Talkie ── Android speech ─�
 
 - **Connection:** T3 Talkie signs in to T3's own [MCP endpoint for outside apps](https://github.com/pingdotgg/t3code/blob/main/docs/user/outside-agents.md).
 - **Host thread:** a small model in a thread called "T3 Talkie host" turns updates into speech, and your speech into messages. It runs on your T3 and uses your existing subscription. You can choose the model.
-- **Listening:** Android's own speech recognition.
+- **Listening:** Android's own speech recognition. A small model on your phone, [Silero VAD](https://github.com/snakers4/silero-vad), tells your voice from wind and traffic.
 - **Talking:** [Supertonic 3](https://huggingface.co/Supertone/supertonic-3), a natural voice that runs on your phone. The app downloads it once (145 MB). Until then it uses Android's basic voice.
 
 ## Privacy and safety
@@ -138,5 +166,6 @@ export T3_TALKIE_LIVE_CODE=$(t3 auth pairing create --base-dir /tmp/t3-test --js
 T3 Talkie's own code is [MIT](LICENSE). The app also includes or downloads:
 
 - [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), which runs the voice (Apache 2.0, with its own bundled components)
+- [Silero VAD](https://github.com/snakers4/silero-vad), which notices when you stop talking (MIT)
 - [MaterialKolor](https://github.com/jordond/MaterialKolor), which works out the colour palettes (MIT)
 - [Supertonic 3](https://huggingface.co/Supertone/supertonic-3), the voice itself (OpenRAIL-M, which has rules on how it may be used)

@@ -151,7 +151,7 @@ class NaturalVoice(private val files: VoiceFiles) {
     fun stop() { stops++ }
 
     /** Returns false if nothing was spoken, so the caller can use the basic voice. */
-    suspend fun speak(text: String, voice: Int, out: AudioAttributes, leadMs: Int): Boolean {
+    suspend fun speak(text: String, voice: Int, speed: Float, out: AudioAttributes, leadMs: Int): Boolean {
         val tts = withTimeoutOrNull(8_000) { load().await() } ?: return false
         val mine = stops
         val audio = Channel<FloatArray>(2)
@@ -160,7 +160,7 @@ class NaturalVoice(private val files: VoiceFiles) {
             try {
                 for (part in speechParts(text)) {
                     if (!isActive || stops != mine) break
-                    val config = GenerationConfig(sid = voice, speed = SPEED, numSteps = 8, extra = mapOf("lang" to "en"))
+                    val config = GenerationConfig(sid = voice, speed = SPEED * speed, numSteps = 8, extra = mapOf("lang" to "en"))
                     audio.send(tts.generateWithConfigAndCallback(part, config) { if (isActive && stops == mine) 1 else 0 }.samples)
                 }
                 audio.close()

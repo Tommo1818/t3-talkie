@@ -19,8 +19,8 @@ android {
         applicationId = "io.github.tommo1818.t3talkie"
         minSdk = 31
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.4.1"
+        versionCode = 7
+        versionName = "0.5.0"
         // The voice engine is 25 MB per processor type, and phones on Android 12 and up are nearly all this one.
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -66,6 +66,8 @@ dependencies {
     implementation("androidx.browser:browser:1.8.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.core:core-ktx:1.17.0")
+    implementation("androidx.work:work-runtime:2.11.0")
     implementation("com.k2fsa.sherpa.onnx:sherpa-onnx-static-link-onnxruntime:2.0.4@aar")
     testImplementation("junit:junit:4.13.2")
     testImplementation(platform("androidx.compose:compose-bom:2026.12.00"))

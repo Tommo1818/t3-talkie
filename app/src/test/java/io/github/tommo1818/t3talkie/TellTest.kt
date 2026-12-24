@@ -115,11 +115,11 @@ class TellTest {
 
     @Test fun `an answer that fails to send can be tried again`() = walk(Tell.Notifications) { w ->
         t3.question = "rq"; advanceTimeBy(20_000)
-        t3.refuse = true
+        t3.reject = true
         w.tap(Tap("rq", "q", listOf(0))); advanceTimeBy(100)
         assertEquals("That didn't send. Try again", signals.showing.getValue("rq").title)
         assertNotNull(w.state.value.question)
-        t3.refuse = false
+        t3.reject = false
         w.tap(Tap("rq", "q", listOf(1))); advanceTimeBy(100)
         assertEquals("Blue", answers().last().getString("q")); assertTrue(signals.showing.isEmpty())
     }
@@ -147,7 +147,7 @@ class TellTest {
     }
 
     @Test fun `words that fail to send are kept`() = walk(Tell.Voice) { w ->
-        t3.refuse = true
+        t3.reject = true
         w.tap(Tap(text = "Add a test", threadId = "t")); advanceTimeBy(1_500)
         assertTrue(w.state.value.lines.any { it.who == Line.Who.Note && "Add a test" in it.text })
         assertEquals("Add a test", signals.showing.getValue("update t").text)

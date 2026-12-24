@@ -109,7 +109,7 @@ class ScreensTest {
         rule.onNodeWithText("Multiplayer update is waiting for your answer").assertIsDisplayed()
         rule.onNodeWithText("Only the sender").performClick()
         assertEquals(Tap("r", "q", listOf(1)), tapped)
-        rule.onNodeWithText("Stop").performClick()
+        rule.onNodeWithText("Done").performClick()
         assertTrue(talks == 1)
     }
 
@@ -310,6 +310,36 @@ class ScreensTest {
         store.brightness = Brightness.Light
         val again = Store(RuntimeEnvironment.getApplication())
         assertEquals(Palette.Moss to Brightness.Light, again.palette to again.brightness)
+    }
+
+    @Test fun whatIsKeptCanBeSeenAndDropped() {
+        val done = mutableListOf<String>()
+        val ui = signedIn.copy(
+            palette = Palette.Sky, unsent = listOf(Unsent("1", "Multiplayer update", "Add a test for the ledge jump", 0, id = "u")),
+            ramble = "So I've been thinking about the trading screen, and I reckon both players should see the other's offer change live.",
+        )
+        val actions = object : Actions {
+            override fun discard(id: String) { done += id }
+            override fun startCatchUp() { done += "catch up" }
+        }
+        show("kept", ui, scrollTo = "For Multiplayer update, when T3 is back", actions = actions)
+        rule.onAllNodesWithText("Discard")[0].performScrollTo().performClick()
+        rule.onNodeWithText("Catch me up").performClick()
+        assertEquals(listOf("u", "catch up"), done)
+    }
+
+    @Test fun talkingSettings() {
+        val done = mutableListOf<Any>()
+        val actions = object : Actions {
+            override fun setSpeed(v: Float) { done += v }
+            override fun setPause(ms: Long) { done += ms }
+            override fun setBetween(v: Boolean) { done += v }
+            override fun setMorning(hour: Int) { done += hour }
+        }
+        show("settings-talk", settings, scrollTo = "Roundup", actions = actions)
+        for (s in listOf("Fast", "Longer", "Notify me without a walk", "8 am")) rule.onNodeWithText(s).performScrollTo().performClick()
+        assertEquals(listOf<Any>(1.2f, 4_000L, true, 8), done)
+        show("settings-between", settings, scrollTo = "Notification settings", actions = actions)
     }
 
     @Test fun theRealAppOpens() {

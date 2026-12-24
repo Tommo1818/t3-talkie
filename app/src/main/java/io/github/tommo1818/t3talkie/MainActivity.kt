@@ -28,6 +28,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import io.github.tommo1818.t3talkie.core.Buzz
 import io.github.tommo1818.t3talkie.core.Host
 import io.github.tommo1818.t3talkie.core.Model
+import io.github.tommo1818.t3talkie.core.Outbox
 import io.github.tommo1818.t3talkie.core.Project
 import io.github.tommo1818.t3talkie.core.Recap
 import io.github.tommo1818.t3talkie.core.SignedOutException
@@ -38,6 +39,7 @@ import io.github.tommo1818.t3talkie.core.ThreadInfo
 import io.github.tommo1818.t3talkie.core.ThreadPage
 import io.github.tommo1818.t3talkie.core.ThreadView
 import io.github.tommo1818.t3talkie.core.Threads
+import io.github.tommo1818.t3talkie.core.Unsent
 import io.github.tommo1818.t3talkie.core.WalkState
 import io.github.tommo1818.t3talkie.core.normaliseAddress
 import kotlinx.coroutines.CancellationException
@@ -90,6 +92,13 @@ data class Ui(
     val projects: List<Project>? = null,
     val starting: Boolean = false,
     val recap: Recap? = null,
+    val speed: Float = 1f,
+    val pauseMs: Long = 2_500,
+    val between: Boolean = false,
+    val morning: Int = -1,
+    /** Waiting for a signal. */
+    val unsent: List<Unsent> = emptyList(),
+    val ramble: String? = null,
 )
 
 interface Actions {
@@ -111,6 +120,16 @@ interface Actions {
     fun setMic(v: MicChoice) {}
     fun setPress(v: PressMode) {}
     fun start() {}
+    fun startCatchUp() {}
+    fun catchUp() {}
+    fun ramble() {}
+    fun setSpeed(v: Float) {}
+    fun setPause(ms: Long) {}
+    fun setBetween(v: Boolean) {}
+    fun setMorning(hour: Int) {}
+    fun discard(id: String) {}
+    fun copyRamble() {}
+    fun discardRamble() {}
     fun stop() {}
     fun talk() {}
     fun testHeadphones() {}
@@ -146,6 +165,9 @@ class MainActivity : ComponentActivity(), Actions {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // A walk that was cut off left its recap behind.
+        Between.rescue(this, tell = false)
+        Between.arrange(this)
         load()
         setContent {
             // The theme can change while the app is open, and the status bar icons have to follow it.
@@ -162,10 +184,24 @@ class MainActivity : ComponentActivity(), Actions {
             TalkieScreen(ui, if (walk == null) null else state ?: WalkState(), this)
         }
         if (ui.signedIn) refresh()
+        if (savedInstanceState == null) openThread(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        openThread(intent)
+    }
+
+    /** Someone tapped a notification about a thread. */
+    private fun openThread(intent: Intent) {
+        val id = intent.takeIf { it.action == Notices.OPEN }?.getStringExtra("thread") ?: return
+        if (ui.signedIn && (ui.pages.lastOrNull() as? Page.Thread)?.id != id) open(Page.Thread(id, store.titles[id].orEmpty()))
     }
 
     override fun onResume() {
         super.onResume()
+        // The rest may have been sent, or added to, in the background.
+        load()
         // T3 may have signed us out during a walk.
         if (ui.signedIn && store.token == null) ui = ui.copy(signedIn = false, error = "T3 signed this phone out. Sign in again.")
     }
@@ -176,6 +212,7 @@ class MainActivity : ComponentActivity(), Actions {
             roundup = store.roundupMinutes, speakWhenFinished = store.speakWhenFinished, headphonesOnly = store.headphonesOnly,
             asides = store.asides, tell = store.tell, buzz = store.buzz, voice = store.voice, voiceReady = app.voiceFiles.ready(), mic = store.mic, press = store.press,
             palette = store.palette, brightness = store.brightness, recap = store.recap,
+            speed = store.speed, pauseMs = store.pauseMs, between = store.between, morning = store.morning, unsent = store.unsent, ramble = store.ramble,
         )
     }
 
@@ -211,6 +248,7 @@ class MainActivity : ComponentActivity(), Actions {
         stop()
         val c = client()
         store.forgetServer()
+        Between.arrange(this)
         showing?.cancel()
         ui = Ui(address = store.address.orEmpty(), palette = store.palette, brightness = store.brightness)
         lifecycleScope.launch { runCatching { c?.signOut() } }
@@ -228,6 +266,7 @@ class MainActivity : ComponentActivity(), Actions {
                 store.threadIds = chosen
                 val models = t.models()
                 if (store.hostModel == null || models.none { it.key == store.hostModel?.key }) store.hostModel = Host.pickModel(models)
+                store.titles = list.associate { it.id to it.title }
                 ui = ui.copy(threads = list, chosen = chosen, models = models, model = store.hostModel)
             } catch (e: CancellationException) {
                 throw e
@@ -283,12 +322,49 @@ class MainActivity : ComponentActivity(), Actions {
     }
     override fun setPress(v: PressMode) { store.press = v; load() }
 
-    override fun start() = withPermission(notifications = true) {
+    override fun setSpeed(v: Float) { store.speed = v; load(); sample("This is how fast I'll talk. Two bugs are fixed, and all 312 tests pass.") }
+    override fun setPause(ms: Long) { store.pauseMs = ms; load() }
+    override fun setBetween(v: Boolean) = notifying(v) {
+        store.between = v
+        // Only what happens from now on is news.
+        if (v) store.marks = null
+        Between.arrange(this)
+        load()
+    }
+    override fun setMorning(hour: Int) = notifying(hour >= 0) {
+        store.morning = hour
+        Between.setMorning(this)
+        load()
+    }
+    override fun discard(id: String) { Outbox(store).remove(id); load() }
+    override fun copyRamble() {
+        store.ramble?.let { getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("Ramble", it)) }
+    }
+    override fun discardRamble() { store.ramble = null; load() }
+    override fun catchUp() { WalkService.running.value?.catchUp() }
+    override fun ramble() { WalkService.running.value?.ramble() }
+
+    private val askToNotify = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) afterNotify?.invoke() else ui = ui.copy(error = "Notifications are off for T3 Talkie. Allow them in Android's app settings.")
+        afterNotify = null
+    }
+    private var afterNotify: (() -> Unit)? = null
+
+    private fun notifying(needed: Boolean, then: () -> Unit) {
+        if (!needed || Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS)) return then()
+        afterNotify = then
+        askToNotify.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    override fun start() = begin(catchUp = false)
+    override fun startCatchUp() = begin(catchUp = true)
+
+    private fun begin(catchUp: Boolean) = withPermission(notifications = true) {
         if (store.tell == Tell.Notifications && !getSystemService(NotificationManager::class.java).areNotificationsEnabled()) {
             ui = ui.copy(error = "Notifications are off for T3 Talkie. Allow them in Settings, or choose Voice.")
         } else {
             ui = ui.copy(error = null)
-            WalkService.start(this)
+            WalkService.start(this, catchUp)
         }
     }
     override fun stop() = WalkService.stop(this)
@@ -329,7 +405,7 @@ class MainActivity : ComponentActivity(), Actions {
         val c = client() ?: return
         when (val top = to.lastOrNull()) {
             is Page.Thread -> {
-                val t = ThreadPage(Threads(c), top.id, top.title).also { page = it }
+                val t = ThreadPage(Threads(c), top.id, top.title, Outbox(store)).also { page = it }
                 showing = lifecycleScope.launch {
                     launch { t.view.collect { ui = ui.copy(thread = it) } }
                     // Only while it's on screen.
@@ -369,6 +445,8 @@ class MainActivity : ComponentActivity(), Actions {
         val title = p.view.value.title
         lifecycleScope.launch {
             signedIn { if (p.tap(t) && t.requestId == null) WalkService.running.value?.wrote(title, t.text.trim()) }
+            Between.arrange(this@MainActivity)
+            load()
         }
     }
     override fun earlier() { page?.let { lifecycleScope.launch { signedIn { it.earlier() } } } }
@@ -440,14 +518,18 @@ class MainActivity : ComponentActivity(), Actions {
     override fun pickVoice(v: Int) {
         store.voice = v
         load()
+        val name = NaturalVoice.NAMES.getOrNull(v)
+        sample(if (name == null) "This is the basic voice. It has other qualities." else "Hi, I'm $name. Two bugs are fixed, and all 312 tests pass. Shall we keep walking?")
+    }
+
+    private fun sample(words: String) {
         val before = preview
         preview = lifecycleScope.launch {
             before?.cancel()
             before?.join()
             val voice = PhoneVoice(this@MainActivity, store, null)
             try {
-                val name = NaturalVoice.NAMES.getOrNull(v)
-                voice.speak(if (name == null) "This is the basic voice. It has other qualities." else "Hi, I'm $name. Two bugs are fixed, and all 312 tests pass. Shall we keep walking?")
+                voice.speak(words)
             } finally {
                 voice.close()
             }

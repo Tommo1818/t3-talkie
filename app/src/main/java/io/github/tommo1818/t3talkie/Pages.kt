@@ -116,6 +116,13 @@ fun RecapScreen(r: Recap, ui: Ui, actions: Actions, modifier: Modifier) = Column
         RecapPart("Finished", rest.filter { !it.working && it.news != null }, { it.news.orEmpty() }, actions)
         RecapPart("Still working", rest.filter { it.working }, { it.news ?: "Nothing finished yet" }, actions)
         RecapPart("Nothing new", rest.filter { !it.working && it.news == null }, { "No news on this walk" }, actions)
+        if (r.unsent.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Heading("Not sent")
+            r.unsent.forEach {
+                Hint(it.title, Modifier.fillMaxWidth(), TextAlign.End)
+                SelectionContainer { Bubble(it.text, mine = true) }
+            }
+        }
         if (r.sent.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Heading("What you sent")
             r.sent.forEach {
@@ -144,6 +151,11 @@ private fun RecapPart(title: String, all: List<Recap.Item>, detail: (Recap.Item)
 @Composable
 private fun Options(ui: Ui, actions: Actions) = Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
     VoiceChoice(ui, actions)
+    Pick("Speed", listOf(.85f, 1f, 1.2f, 1.4f), ui.speed, { when (it) { .85f -> "Slow"; 1f -> "Normal"; 1.2f -> "Fast"; else -> "Faster" } }, actions::setSpeed)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Pick("Wait while I think", listOf(1_600L, 2_500L, 4_000L), ui.pauseMs, { when (it) { 1_600L -> "Briefly"; 2_500L -> "Normal"; else -> "Longer" } }, actions::setPause)
+        Hint("How long you can pause before it takes your turn as finished. Pressing the button sends what you've said straight away.")
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Pick("Roundup", listOf(0, 5, 10, 20, 30), ui.roundup, { if (it == 0) "Off" else "$it min" }, actions::setRoundup)
         if (ui.asides) Hint(Wry.roundup(ui.roundup))
@@ -154,6 +166,12 @@ private fun Options(ui: Ui, actions: Actions) = Column(verticalArrangement = Arr
         Toggle("Only speak through headphones", "Never use the phone's speaker", ui.headphonesOnly, actions::setHeadphonesOnly),
         Toggle("Dry remarks", "T3 Talkie may comment on your life choices", ui.asides, actions::setAsides),
     )
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Heading("Between walks")
+        Toggles(Toggle("Notify me without a walk", "Checks the threads you follow about every 15 minutes", ui.between, actions::setBetween))
+        Pick("Morning catch-up", listOf(-1, 7, 8, 9), ui.morning, { if (it < 0) "Off" else "$it am" }, actions::setMorning)
+        Hint("If there's news, a notification offers a two-minute summary of all your threads.")
+    }
     Quiet("Notification settings", actions::notificationSettings)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Pick("Microphone", MicChoice.entries, ui.mic, { it.name }, actions::setMic)

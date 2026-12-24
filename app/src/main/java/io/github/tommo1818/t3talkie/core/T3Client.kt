@@ -22,6 +22,9 @@ class SignedOutException : IOException("Sign in to T3 again")
 /** A tool call that T3 answered with a failure. */
 class ToolException(val code: String, message: String) : IOException(message)
 
+/** The host itself failed, though T3 answered. */
+class HostException(message: String) : IOException(message)
+
 class HttpException(val status: Int, body: String) : IOException("HTTP $status ${body.take(200)}")
 
 /** A pasted address, `host`, `https://host` or `https://host/mcp`, as an origin. */
@@ -142,8 +145,7 @@ class T3Client(private val origin: String, private val token: String) : T3 {
             rpc("tools/call", JSONObject().put("name", name).put("arguments", args))
         } catch (e: HttpException) {
             // T3 restarted and forgot this session. The call never ran, so it is safe to repeat.
-            if (e.status != 404 || session == null) throw e
-            session = null
+            if (e.status != 404) throw e
             rpc("tools/call", JSONObject().put("name", name).put("arguments", args))
         }
         val text = result.optJSONArray("content")?.optJSONObject(0)?.optString("text").orEmpty()
@@ -162,16 +164,24 @@ class T3Client(private val origin: String, private val token: String) : T3 {
         Unit
     }
 
+    private val opening = Any()
+
     private fun rpc(method: String, params: JSONObject): JSONObject {
-        val s = session ?: open().also { session = it }
-        return post(s, method, params).first
+        // Several threads are read at once, and they share a session.
+        val s = session ?: synchronized(opening) { session ?: open().also { session = it } }
+        return try {
+            post(s, method, params).first
+        } catch (e: HttpException) {
+            if (e.status == 404) synchronized(opening) { if (session === s) session = null }
+            throw e
+        }
     }
 
     private fun open(): Session {
         val params = JSONObject()
             .put("protocolVersion", "2025-06-18")
             .put("capabilities", JSONObject())
-            .put("clientInfo", JSONObject().put("name", "T3 Talkie").put("version", "0.4.1"))
+            .put("clientInfo", JSONObject().put("name", "T3 Talkie").put("version", "0.5.0"))
         val (result, id) = post(null, "initialize", params)
         val s = Session(id, result.getString("protocolVersion"))
         val note = JSONObject().put("jsonrpc", "2.0").put("method", "notifications/initialized")
@@ -194,7 +204,7 @@ class T3Client(private val origin: String, private val token: String) : T3 {
         if (r.status == 401) throw SignedOutException()
         if (r.status != 200) throw HttpException(r.status, r.body)
         val reply = parseReply(r.body, id)
-        reply.optJSONObject("error")?.let { throw IOException(it.optString("message", "T3 refused the request")) }
+        reply.optJSONObject("error")?.let { throw ToolException("", it.optString("message", "T3 refused the request")) }
         return reply.getJSONObject("result") to r.sessionId
     }
 

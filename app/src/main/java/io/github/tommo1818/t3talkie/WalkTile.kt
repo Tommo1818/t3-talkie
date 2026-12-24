@@ -64,8 +64,9 @@ class StartActivity : Activity() {
         super.onResume()
         if (begun) return
         begun = true
-        if (WalkService.running.value == null && readyToWalk()) {
-            WalkService.start(this)
+        val catchUp = intent.action == Notices.CATCH_UP
+        if ((WalkService.running.value == null || catchUp) && readyToWalk()) {
+            WalkService.start(this, catchUp)
             window.decorView.postDelayed(::finish, 600)
         } else {
             startActivity(Intent(this, MainActivity::class.java))

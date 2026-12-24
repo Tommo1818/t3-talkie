@@ -8,15 +8,21 @@ import android.util.Base64
 import io.github.tommo1818.t3talkie.core.HostMemory
 import io.github.tommo1818.t3talkie.core.Model
 import io.github.tommo1818.t3talkie.core.Recap
+import io.github.tommo1818.t3talkie.core.Shelf
 import io.github.tommo1818.t3talkie.core.Tell
+import io.github.tommo1818.t3talkie.core.Unsent
 import io.github.tommo1818.t3talkie.core.WalkSettings
+import io.github.tommo1818.t3talkie.core.objects
+import io.github.tommo1818.t3talkie.core.strings
+import org.json.JSONArray
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-class TalkieApp : Application() {
+class TalkieApp : Application(), androidx.work.Configuration.Provider {
+    override val workManagerConfiguration get() = androidx.work.Configuration.Builder().build()
     val store by lazy { Store(this) }
     val voiceFiles by lazy { VoiceFiles(java.io.File(filesDir, "voice")) }
     val natural by lazy { NaturalVoice(voiceFiles) }
@@ -28,7 +34,7 @@ val Context.store get() = (applicationContext as TalkieApp).store
 enum class MicChoice { Headphones, Phone }
 enum class PressMode { Smart, Off }
 
-class Store(context: Context) : HostMemory {
+class Store(context: Context) : HostMemory, Shelf {
     private val prefs = context.getSharedPreferences("t3talkie", Context.MODE_PRIVATE)
 
     var address: String?
@@ -100,10 +106,55 @@ class Store(context: Context) : HostMemory {
         get() = prefs.getString("recap", null)?.let(Recap::parse)
         set(v) = prefs.edit().putString("recap", v?.toJson()).apply()
 
+    // ---- Kept until T3 has it. Written at once, because Android may close the app next. ----
+
+    override var unsent: List<Unsent>
+        get() = runCatching { JSONArray(prefs.getString("unsent", "[]")).objects().map(Unsent::parse) }.getOrDefault(emptyList())
+        set(v) { prefs.edit().putString("unsent", JSONArray(v.map { it.toJson() }).toString()).commit() }
+    override var heard: List<String>
+        get() = runCatching { JSONArray(prefs.getString("heard", "[]")).strings() }.getOrDefault(emptyList())
+        set(v) { prefs.edit().putString("heard", JSONArray(v).toString()).commit() }
+    override var ramble: String?
+        get() = prefs.getString("ramble", null)
+        set(v) = prefs.edit().putString("ramble", v).apply()
+    override var caughtUpAt: Long
+        get() = prefs.getLong("caughtUpAt", 0)
+        set(v) = prefs.edit().putLong("caughtUpAt", v).apply()
+
+    /** How long a pause may be before it counts as the end. */
+    var pauseMs: Long
+        get() = prefs.getLong("pause", 2_500)
+        set(v) = prefs.edit().putLong("pause", v).apply()
+    /** 1 is normal. */
+    var speed: Float
+        get() = prefs.getFloat("speed", 1f)
+        set(v) = prefs.edit().putFloat("speed", v).apply()
+    /** Notifies even when there is no walk. */
+    var between: Boolean
+        get() = prefs.getBoolean("between", false)
+        set(v) = prefs.edit().putBoolean("between", v).apply()
+    /** The hour of the morning catch-up, or -1. */
+    var morning: Int
+        get() = prefs.getInt("morning", -1)
+        set(v) = prefs.edit().putInt("morning", v).apply()
+    /** Names for the followed threads, so a notification can say who it is about without asking T3. */
+    var titles: Map<String, String>
+        get() = runCatching { org.json.JSONObject(prefs.getString("titles", "{}")!!).let { o -> o.keys().asSequence().associateWith(o::getString) } }.getOrDefault(emptyMap())
+        set(v) = prefs.edit().putString("titles", org.json.JSONObject(v).toString()).apply()
+    /** What the user already knows about each thread, for notifications between walks. */
+    var marks: String?
+        get() = prefs.getString("marks", null)
+        set(v) = prefs.edit().putString("marks", v).apply()
+    /** The recap of a walk that is still going. Left behind only if Android cut it off. */
+    var live: Recap?
+        get() = prefs.getString("live", null)?.let(Recap::parse)
+        set(v) = prefs.edit().putString("live", v?.toJson()).apply()
+
     fun walkSettings() = WalkSettings(threadIds.toList(), roundupMinutes * 60_000L, speakWhenFinished, asides = asides, tell = tell)
 
     fun forgetServer() {
-        prefs.edit().remove("token").remove("threads").remove("hostThread").remove("modelProvider").remove("modelId").remove("modelLabel").remove("recap").apply()
+        prefs.edit().remove("token").remove("threads").remove("hostThread").remove("modelProvider").remove("modelId").remove("modelLabel").remove("recap")
+            .remove("unsent").remove("heard").remove("caughtUpAt").remove("marks").remove("live").apply()
     }
 
     private fun key(): SecretKey {

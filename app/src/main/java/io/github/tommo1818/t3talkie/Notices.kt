@@ -4,7 +4,6 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.app.RemoteInput
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
@@ -13,6 +12,9 @@ import android.os.Build
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.VibratorManager
+import androidx.core.app.NotificationCompat
+import androidx.core.app.Person
+import androidx.core.app.RemoteInput
 import io.github.tommo1818.t3talkie.core.Alert
 import io.github.tommo1818.t3talkie.core.Buzz
 import io.github.tommo1818.t3talkie.core.Line
@@ -25,7 +27,7 @@ import io.github.tommo1818.t3talkie.core.Walk
 import io.github.tommo1818.t3talkie.core.WalkState
 
 /** Everything T3 Talkie puts in the notification shade, the status bar and your pocket. */
-class Notices(private val context: Context, private val store: Store) : Signals {
+class Notices(private val context: Context, private val store: Store, private val walking: Boolean = true) : Signals {
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val shown = mutableSetOf<String>()
 
@@ -52,7 +54,7 @@ class Notices(private val context: Context, private val store: Store) : Signals 
         val b = base(WALK)
             .setContentTitle(if (q != null) "${q.threadTitle} asks" else s.phase.label)
             .setOngoing(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_SERVICE)
-            .setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         text(b, if (q != null) body(q) else s.lines.lastOrNull { it.who == Line.Who.Host }?.text)
         // Up to three buttons fit. The app has the rest.
         val actions = (if (q != null) answers(q) else listOfNotNull(message(s))) + action("Talk", TALK) + action("End walk", STOP)
@@ -72,22 +74,45 @@ class Notices(private val context: Context, private val store: Store) : Signals 
 
     override fun alert(a: Alert) {
         val channel = when {
-            store.tell == Tell.Both -> SPOKEN
+            walking && store.tell == Tell.Both -> SPOKEN
             a.kind == Alert.Kind.Update -> UPDATES
             else -> NEEDS_YOU
         }
-        val b = base(channel).setContentTitle(a.title).setAutoCancel(true)
+        val b = base(channel, a.threadId).setContentTitle(a.title).setAutoCancel(true)
             .setCategory(if (a.kind == Alert.Kind.Problem) Notification.CATEGORY_ERROR else Notification.CATEGORY_MESSAGE)
         val q = a.question
-        text(b, if (q != null) body(q) else a.text)
-        if (q != null) (answers(q) + action("Talk", TALK)).take(3).forEach(b::addAction)
-        a.replyTo?.let { b.addAction(typed("Reply", "Message ${a.title}", tap("reply/$it", Tap(threadId = it), typed = true))) }
+        val body = if (q != null) body(q) else a.text
+        val reply = a.replyTo?.let { typed("Reply", "Message ${a.title}", tap("reply/$it", Tap(threadId = it), typed = true)) }
+        val talk = if (walking) listOf(action("Talk", TALK)) else emptyList()
+        val shownActions = if (q != null) (answers(q) + talk).take(3) else listOfNotNull(reply)
+        shownActions.forEach(b::addAction)
+        text(b, body)
+        if (q != null || reply != null) {
+            // As a message, a car can read it out and take a spoken reply.
+            val agent = Person.Builder().setName(q?.threadTitle ?: a.title).setKey(a.threadId ?: a.key).setBot(true).build()
+            b.setStyle(NotificationCompat.MessagingStyle(Person.Builder().setName("You").build()).addMessage(body, System.currentTimeMillis(), agent))
+            b.addInvisibleAction(
+                NotificationCompat.Action.Builder(0, "Mark as read", service(READ, "read/${a.key}") { putExtra("key", a.key) })
+                    .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ).setShowsUserInterface(false).build(),
+            )
+            // A watch has room for every button.
+            b.extend(NotificationCompat.WearableExtender().addActions((if (q != null) answers(q) else shownActions) + talk))
+        }
         a.link?.let {
             val open = PendingIntent.getActivity(context, 0, Intent(Intent.ACTION_VIEW, Uri.parse(it)), PendingIntent.FLAG_IMMUTABLE)
-            b.setContentIntent(open).addAction(Notification.Action.Builder(null, "Open in T3", open).build())
+            b.setContentIntent(open).addAction(NotificationCompat.Action.Builder(0, "Open in T3", open).build())
         }
         shown += a.key
         manager.notify(a.key, ID, b.build())
+    }
+
+    /** Tapping it starts a walk that opens with the catch-up. */
+    fun morning(text: String) {
+        val start = Intent(context, StartActivity::class.java).setAction(CATCH_UP).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val b = base(UPDATES).setContentTitle("Your catch-up is ready").setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(context, 0, start, PendingIntent.FLAG_IMMUTABLE))
+        text(b, text)
+        manager.notify(CATCH_UP, ID, b.build())
     }
 
     override fun clear(key: String) {
@@ -113,12 +138,18 @@ class Notices(private val context: Context, private val store: Store) : Signals 
 
     // ---- Parts ----
 
-    private fun base(channel: String) = Notification.Builder(context, channel).setSmallIcon(R.drawable.ic_note)
+    private fun base(channel: String, thread: String? = null) = NotificationCompat.Builder(context, channel).setSmallIcon(R.drawable.ic_note)
         .setColor(store.palette.accent(context))
-        .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+        .setContentIntent(
+            PendingIntent.getActivity(
+                context, 0,
+                Intent(context, MainActivity::class.java).apply { if (thread != null) setAction(OPEN).setData(Uri.fromParts("t3talkie", "thread/$thread", null)).putExtra("thread", thread) },
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            ),
+        )
 
-    private fun text(b: Notification.Builder, text: String?) {
-        if (!text.isNullOrBlank()) b.setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
+    private fun text(b: NotificationCompat.Builder, text: String?) {
+        if (!text.isNullOrBlank()) b.setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
     }
 
     private fun buttons(q: Open) = !q.multi && q.options.size in 1..3
@@ -132,12 +163,12 @@ class Notices(private val context: Context, private val store: Store) : Signals 
         if (q.more > 0) append("\n${q.more} more waiting")
     }
 
-    private fun answers(q: Open): List<Notification.Action> {
+    private fun answers(q: Open): List<NotificationCompat.Action> {
         val at = "${q.requestId}/${q.questionId}"
-        val tap = Tap(q.requestId, q.questionId)
+        val tap = Tap(q.requestId, q.questionId, threadId = q.threadId.ifBlank { null })
         val shown = if (crowded(q)) q.options.take(2) else q.options
         return (if (buttons(q)) shown.mapIndexed { i, o ->
-            Notification.Action.Builder(null, short(o), tap("$at/$i", tap.copy(picks = listOf(i)))).build()
+            NotificationCompat.Action.Builder(0, short(o), tap("$at/$i", tap.copy(picks = listOf(i)))).build()
         } else emptyList()) + (
             if (q.custom || q.options.isNotEmpty() && !buttons(q)) listOf(
                 typed(if (crowded(q)) "Other" else "Type", "Your answer", tap("$at/typed", tap, typed = true), if (crowded(q)) q.options.drop(2) else emptyList()),
@@ -147,20 +178,24 @@ class Notices(private val context: Context, private val store: Store) : Signals 
 
     private fun short(s: String) = if (s.length <= 28) s else s.take(27).trimEnd() + "…"
 
-    private fun typed(name: String, hint: String, to: PendingIntent, choices: List<String> = emptyList()) = Notification.Action.Builder(null, name, to)
+    private fun typed(name: String, hint: String, to: PendingIntent, choices: List<String> = emptyList()) = NotificationCompat.Action.Builder(0, name, to)
         .addRemoteInput(RemoteInput.Builder(TEXT).setLabel(hint).setChoices(choices.toTypedArray<CharSequence>()).build())
+        .setSemanticAction(NotificationCompat.Action.SEMANTIC_ACTION_REPLY).setShowsUserInterface(false).setAllowGeneratedReplies(false)
         // Free text can tell an agent to do anything, so not from a locked phone.
         .setAuthenticationRequired(true).build()
 
-    private fun action(name: String, action: String) = Notification.Action.Builder(
-        null, name, PendingIntent.getService(context, 0, Intent(context, WalkService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE),
+    private fun action(name: String, action: String) = NotificationCompat.Action.Builder(
+        0, name, PendingIntent.getService(context, 0, Intent(context, WalkService::class.java).setAction(action), PendingIntent.FLAG_IMMUTABLE),
     ).build()
 
-    private fun tap(at: String, t: Tap, typed: Boolean = false): PendingIntent = PendingIntent.getService(
+    private fun tap(at: String, t: Tap, typed: Boolean = false): PendingIntent = service(TAP, at, typed) {
+        putExtra("request", t.requestId).putExtra("question", t.questionId).putExtra("picks", t.picks.toIntArray()).putExtra("thread", t.threadId)
+    }
+
+    private fun service(action: String, at: String, typed: Boolean = false, extras: Intent.() -> Unit): PendingIntent = PendingIntent.getService(
         context, 0,
         // Android tells pending intents apart by their address, not by their extras.
-        Intent(context, WalkService::class.java).setAction(TAP).setData(Uri.fromParts("t3talkie", at, null))
-            .putExtra("request", t.requestId).putExtra("question", t.questionId).putExtra("picks", t.picks.toIntArray()).putExtra("thread", t.threadId),
+        Intent(context, WalkService::class.java).setAction(action).setData(Uri.fromParts("t3talkie", at, null)).apply(extras),
         // Android writes typed text into the intent, so that one has to be changeable.
         PendingIntent.FLAG_UPDATE_CURRENT or if (typed) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE,
     )
@@ -171,6 +206,9 @@ class Notices(private val context: Context, private val store: Store) : Signals 
         const val STOP = "stop"
         const val TALK = "talk"
         const val TAP = "tap"
+        const val READ = "read"
+        const val OPEN = "open"
+        const val CATCH_UP = "catch-up"
         private const val TEXT = "text"
         private const val WALK = "walk"
         private const val NEEDS_YOU = "needs-you"

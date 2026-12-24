@@ -33,7 +33,21 @@ class LiveTest {
             val approved = Http.send("$origin/oauth/mcp/decision", "POST", decision.toString(), mapOf("Content-Type" to "application/json"))
             assertEquals(approved.body, 200, approved.status)
             val token = signIn.finish(query(JSONObject(approved.body).getString("redirectTo")))
-            val t3 = T3Client(origin, token)
+            val t3log = java.util.concurrent.CopyOnWriteArrayList<JSONObject>()
+            val client = T3Client(origin, token)
+            val t3 = object : T3 {
+                /** Notes what the host was asked, and how long it took to answer. */
+                override suspend fun tool(name: String, args: JSONObject): JSONObject {
+                    if (args.has("outputSchema")) {
+                        asked = System.currentTimeMillis()
+                        t3log += JSONObject(args.getString("message").let { it.substring(it.indexOf("\n{") + 1) })
+                    }
+                    return client.tool(name, args).also {
+                        if (name == "t3_thread_wait" && it.has("output")) println("TIMING host ${t3log.last().optString("kind")}: ${System.currentTimeMillis() - asked} ms")
+                    }
+                }
+                var asked = 0L
+            }
             val threads = Threads(t3)
             val model = Host.pickModel(threads.models())!!
             println("host model: ${model.key}")
@@ -85,11 +99,43 @@ class LiveTest {
                     while (walk.state.value.lines.none { it.text.startsWith("Started a thread without a project") }) delay(200)
                     while (walk.state.value.threads.size < 3) delay(200)
                 }
+                suspend fun quiet() { while (walk.state.value.phase != Phase.Watching) delay(200); delay(1_000) }
+                fun timed(what: String, from: Long) = println("TIMING $what: ${System.currentTimeMillis() - from} ms")
+                withTimeout(75_000) {
+                    quiet()
+                    voice.replies += "what exact shell command did the sleep thread run, look it up"
+                    val from = System.currentTimeMillis()
+                    walk.talk()
+                    while (t3log.none { it.has("looked_up") }) delay(100)
+                    timed("until it looked something up", from)
+                    quiet()
+                    assertTrue(voice.spoken.takeLast(4).toString(), voice.spoken.takeLast(4).any { "90" in it || "ninety" in it || "sleep" in it.lowercase() })
+                }
+                withTimeout(90_000) {
+                    quiet()
+                    val from = System.currentTimeMillis()
+                    voice.replies += listOf(
+                        "okay so I've been thinking about the menu, um, the thread doing the menu work, I want it to write a short poem about menus, four lines, no wait make it two lines, and it has to mention soup, and don't create any files",
+                        "yes send it",
+                    )
+                    walk.ramble()
+                    while (walk.state.value.lines.none { it.text.startsWith("Sent to") && "word for word" in it.text }) delay(200)
+                    timed("a whole ramble", from)
+                    println("BRIEF " + walk.state.value.lines.last { "word for word" in it.text }.text)
+                }
+                withTimeout(90_000) {
+                    quiet()
+                    val from = System.currentTimeMillis()
+                    walk.catchUp()
+                    while (t3log.none { it.optString("kind") == "catch_up" }) delay(100)
+                    quiet()
+                    timed("a whole catch-up", from)
+                }
                 println(walk.recap())
             } finally {
                 println(voice.log.joinToString("\n"))
                 job.cancel()
-                t3.signOut()
+                client.signOut()
             }
             assertThrows(SignedOutException::class.java) { runBlocking { threads.list() } }
         }

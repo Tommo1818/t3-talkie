@@ -17,6 +17,8 @@ data class Open(
     val custom: Boolean = true,
     /** Questions waiting behind this one. */
     val more: Int = 0,
+    /** Blank where the walk or page already knows it. */
+    val threadId: String = "",
 )
 
 data class Alert(
@@ -30,6 +32,8 @@ data class Alert(
     val replyTo: String? = null,
     /** Where in T3 to deal with it, when that can't be done here. */
     val link: String? = null,
+    /** The thread it is about, for opening it. */
+    val threadId: String? = null,
 ) {
     enum class Kind { NeedsYou, Update, Problem }
 }

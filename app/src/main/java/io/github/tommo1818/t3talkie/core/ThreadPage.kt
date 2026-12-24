@@ -32,7 +32,7 @@ data class ThreadView(
 }
 
 /** One thread, read and written to directly. It works with or without a walk. */
-class ThreadPage(private val threads: Threads, private val id: String, title: String = "") {
+class ThreadPage(private val threads: Threads, private val id: String, title: String = "", private val outbox: Outbox = Outbox(MemoryShelf())) {
     private val _view = MutableStateFlow(ThreadView(id, title))
     val view: StateFlow<ThreadView> = _view
     private var pending: Pending? = null
@@ -66,11 +66,14 @@ class ThreadPage(private val threads: Threads, private val id: String, title: St
     /** Returns true if it was sent. */
     suspend fun tap(t: Tap): Boolean {
         val words = t.text.trim()
+        var kept = false
         val sent = trying(if (words.isEmpty()) "That didn't send" else "Didn't send “$words”") {
-            if (t.requestId == null) threads.send(id, words) else answer(t)
+            if (t.requestId != null) answer(t)
+            else if (!outbox.send(threads, Unsent(id, _view.value.title, words, System.currentTimeMillis()))) kept = true
         }
-        if (sent) refresh()
-        return sent
+        if (kept) _view.update { it.copy(error = "Can't reach T3. “$words” will go when it's back.") }
+        else if (sent) refresh()
+        return sent && !kept
     }
 
     private suspend fun answer(t: Tap) {
@@ -78,7 +81,7 @@ class ThreadPage(private val threads: Threads, private val id: String, title: St
         val q = p.questions.first { it.id == t.questionId }
         drafts[q.id] = (if (t.picks.isNotEmpty()) q.encodePicks(t.picks) else q.encodeTyped(t.text)) ?: throw java.io.IOException("It has to be one of the options")
         if (p.questions.all { it.id in drafts }) {
-            threads.answer(p, drafts)
+            threads.respond(p.threadId, p.requestId, org.json.JSONObject(drafts.toMap()))
             pending = null
         }
         _view.update { it.copy(question = open()) }

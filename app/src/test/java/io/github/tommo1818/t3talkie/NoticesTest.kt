@@ -129,4 +129,53 @@ class NoticesTest {
         assertEquals(MainActivity::class.java.name, shadowOf(a).nextStartedActivity.component!!.className)
         assertNull(shadowOf(app).nextStartedService)
     }
+
+    @Test fun aQuestionCanBeAnsweredFromACarOrWatch() {
+        app.store.tell = Tell.Both
+        notices.alert(Alert(Alert.Kind.NeedsYou, "rq", "Game has a question", "Which colour?", question = open.copy(threadId = "t"), threadId = "t"))
+        val n = shown("rq")
+        assertTrue(n.extras.getString(Notification.EXTRA_TEMPLATE)!!.endsWith("MessagingStyle"))
+        assertEquals(listOf("Red", "Blue", "Type"), n.names())
+        assertEquals(Notification.Action.SEMANTIC_ACTION_REPLY, n.actions[2].semanticAction)
+        assertEquals(1, androidx.core.app.NotificationCompat.getInvisibleActions(n).count { it.semanticAction == androidx.core.app.NotificationCompat.Action.SEMANTIC_ACTION_MARK_AS_READ })
+        assertEquals(listOf("Red", "Blue", "Type", "Talk"), androidx.core.app.NotificationCompat.WearableExtender(n).actions.map { it.title.toString() })
+        assertEquals("t", intent(n.contentIntent).getStringExtra("thread"))
+    }
+
+    @Test fun buttonsStillWorkAfterTheWalk() {
+        app.store.titles = mapOf("t" to "Game")
+        Notices(app, app.store, walking = false).alert(Alert(Alert.Kind.NeedsYou, "rq", "Game has a question", "Which colour?", question = open.copy(threadId = "t"), threadId = "t"))
+        assertEquals(listOf("Red", "Blue", "Type"), shown("rq").names())
+        val c = Robolectric.buildService(WalkService::class.java, intent(shown("rq").actions[1].actionIntent)).create().startCommand(0, 1)
+        assertTrue(shadowOf(c.get()).isStoppedBySelf)
+        c.destroy()
+        val u = app.store.unsent.single()
+        assertEquals(listOf("t", "Game", "rq", "q", listOf(1)), listOf(u.threadId, u.title, u.requestId, u.questionId, u.picks))
+        assertNull(shown("rq"))
+        val t3 = FakeT3().also { it.question = "rq" }
+        kotlinx.coroutines.runBlocking { Outbox(app.store).flush(Threads(t3)) }
+        assertEquals("Blue", t3.named("t3_pending_request").last().getJSONObject("answers").getString("q"))
+        assertTrue(app.store.unsent.isEmpty())
+    }
+
+    @Test fun aWalkThatWasCutOffSaysSoAndKeepsItsRecap() {
+        val r = Recap(0, 60_000, 2, listOf(Recap.Item("t", "Game")), emptyList(), listOf(Recap.Sent("Game", "Hi")))
+        app.store.live = r
+        val c = Robolectric.buildService(WalkService::class.java).create()
+        // Android brings a closed service back with no intent.
+        c.get().onStartCommand(null, 0, 1); c.destroy()
+        assertEquals("Your walk was cut off", shown(Walk.ENDED).extras.getString(Notification.EXTRA_TITLE))
+        assertEquals(r, app.store.recap); assertNull(app.store.live)
+        assertFalse(Between.rescue(app))
+    }
+
+    @Test fun theMorningComesOnceADay() {
+        val zone = java.time.ZoneId.of("Europe/London")
+        fun at(h: Int, m: Int) = java.time.ZonedDateTime.of(2026, 12, 24, h, m, 0, 0, zone)
+        assertEquals(30, Between.untilNext(8, at(7, 30)).toMinutes())
+        assertEquals(24 * 60L, Between.untilNext(8, at(8, 0)).toMinutes())
+        notices.morning("2 threads have news.")
+        val i = intent(shown(Notices.CATCH_UP).contentIntent)
+        assertEquals(StartActivity::class.java.name, i.component!!.className); assertEquals(Notices.CATCH_UP, i.action)
+    }
 }

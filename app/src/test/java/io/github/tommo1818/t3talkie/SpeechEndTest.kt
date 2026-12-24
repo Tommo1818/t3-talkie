@@ -22,4 +22,15 @@ class SpeechEndTest {
         assertTrue("$t", t > 7_000)
     }
     @Test fun aClickIsNotSpeech() = assertEquals(8_000, run(SpeechEnd(8_000, 1_600)) { if (it == 2_000L) 9_000.0 else 100.0 })
+
+    @Test fun windIsNotSpeechToTheModel() {
+        // Loud all the way, but the model only hears a voice in the middle.
+        var window = 0
+        val spotter = SpeechSpotter { window++; if (window in 30..60) 0.9f else 0.05f }
+        val end = SpeechEnd(8_000, 1_600)
+        val loud = ByteArray(1_280) { 90 }
+        var t = 0L
+        while (t < 30_000) { t += 40; if (end.heard(spotter.feed(loud, loud.size), 40)) break }
+        assertTrue("$t", t in 3_300..3_800); assertTrue(end.spoke)
+    }
 }

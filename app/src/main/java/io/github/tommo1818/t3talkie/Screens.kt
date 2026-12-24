@@ -120,6 +120,7 @@ private fun SetupScreen(ui: Ui, actions: Actions, modifier: Modifier) = Column(m
         Icon(R.drawable.ic_settings, "Settings") { actions.open(Page.Settings) }
     }) {
         Column(Modifier.padding(top = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Kept(ui, actions)
             Pick("Tell me with", Tell.entries, ui.tell, { it.name }, actions::setTell)
             Hint(
                 when (ui.tell) {
@@ -131,12 +132,42 @@ private fun SetupScreen(ui: Ui, actions: Actions, modifier: Modifier) = Column(m
         }
     }
     Spacer(Modifier.height(12.dp))
-    Big("Start walk", enabled = ui.chosen.isNotEmpty() && ui.model != null, onClick = actions::start)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        val ready = ui.chosen.isNotEmpty() && ui.model != null
+        Box(Modifier.weight(1f)) { Big("Start walk", enabled = ready, onClick = actions::start) }
+        if (ready) FilledTonalButton(actions::startCatchUp, ButtonDefaults.shapes(), Modifier.heightIn(min = ButtonDefaults.MediumContainerHeight)) { Text("Catch me up") }
+    }
     Hint(
         if (ui.chosen.isEmpty()) "Choose at least one thread you can't leave alone" else "Start here, lock your phone, look at a tree",
         Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp), TextAlign.Center,
     )
 }
+
+/** What hasn't reached T3 yet, so that nothing waits unseen. */
+@Composable
+fun Kept(ui: Ui, actions: Actions) {
+    if (ui.unsent.isEmpty() && ui.ramble == null) return
+    Column(Modifier.padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Heading("Not sent yet")
+        ui.unsent.forEach { u -> KeptCard("For ${u.title}, when T3 is back", u.text.ifBlank { "Your answer" }) { Quiet("Discard") { actions.discard(u.id) } } }
+        ui.ramble?.let {
+            KeptCard("Your ramble. T3 Talkie offers to finish it on your next walk", it) {
+                Quiet("Copy", actions::copyRamble)
+                Quiet("Discard", actions::discardRamble)
+            }
+        }
+    }
+}
+
+@Composable
+private fun KeptCard(title: String, text: String, buttons: @Composable RowScope.() -> Unit) =
+    Surface(Modifier.fillMaxWidth(), MaterialTheme.shapes.large, MaterialTheme.colorScheme.surfaceContainer) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.labelLarge)
+            Text(text, maxLines = 4, overflow = TextOverflow.Ellipsis)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), content = buttons)
+        }
+    }
 
 /** Threads to follow. The box follows one, the arrow opens it. */
 @Composable
@@ -187,7 +218,7 @@ private fun WalkColumn(walk: WalkState, ui: Ui, actions: Actions, typing: Boolea
     if (!typing) {
         Spacer(Modifier.height(24.dp))
         TalkButton(
-            if (live) "Stop" else if (walk.phase == Phase.Speaking) "Cut in" else "Talk",
+            if (live) "Done" else if (walk.phase == Phase.Speaking) "Cut in" else "Talk",
             when (walk.phase) {
                 Phase.Listening -> MaterialShapes.SoftBurst
                 Phase.Speaking -> MaterialShapes.Cookie12Sided
@@ -224,6 +255,11 @@ private fun WalkColumn(walk: WalkState, ui: Ui, actions: Actions, typing: Boolea
         if (ui.asides) Hint(Wry.checkIns(walk.checkIns), Modifier.padding(bottom = 8.dp), TextAlign.Center)
         FlowRow(Modifier.padding(bottom = 12.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Arrangement.spacedBy(8.dp)) {
             if (ui.headphonesOnly) Quiet("Allow the speaker") { actions.setHeadphonesOnly(false) }
+            // A question needs the room, and an answer, first.
+            if (walk.question == null) {
+                Quiet("Ramble", actions::ramble)
+                Quiet("Catch me up", actions::catchUp)
+            }
             Quiet("Threads") { actions.open(Page.Threads) }
             Quiet("End walk", actions::stop)
         }

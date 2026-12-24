@@ -26,7 +26,7 @@ class History(
     val questionIds: List<String>, val approval: Boolean,
 )
 
-data class ThreadInfo(val id: String, val title: String, val status: String)
+data class ThreadInfo(val id: String, val title: String, val status: String, val updatedAt: Long = 0, val waiting: Boolean = false)
 
 data class Model(val provider: String, val id: String, val label: String) {
     val key get() = "$provider/$id"
@@ -92,7 +92,10 @@ class Threads(private val t3: T3) {
         val r = t3.tool("t3_thread_list", JSONObject().put("allProjects", true).put("settled", false).put("limit", 50))
         return r.optJSONArray("threads").objects()
             .filter { it.text("relationshipToParent") != "subagent" && it.optString("title") !in Host.TITLES }
-            .map { ThreadInfo(it.getString("threadId"), it.optString("title"), it.optString("status")) }
+            .map { ThreadInfo(
+                it.getString("threadId"), it.optString("title"), it.optString("status"),
+                runCatching { java.time.Instant.parse(it.optString("updatedAt")).toEpochMilli() }.getOrDefault(0), it.optBoolean("waitingForInput"),
+            ) }
     }
 
     suspend fun projects(): List<Project> {
@@ -179,7 +182,7 @@ class Threads(private val t3: T3) {
         for (page in 0 until 5) {
             val r = t3.tool(
                 "t3_thread_read",
-                JSONObject().put("threadId", threadId).put("afterPosition", at).put("limit", 50).put("maxCharsPerItem", 2000),
+                JSONObject().put("threadId", threadId).put("afterPosition", at).put("limit", 50).put("maxCharsPerItem", 4000),
             )
             thread = r.getJSONObject("thread")
             var writing = false
@@ -187,7 +190,7 @@ class Threads(private val t3: T3) {
                 // Stop before a message still being written, so the next look gets all of it.
                 if (item.optString("type") == "assistant_message") {
                     if (item.optString("status") !in FINISHED) { writing = true; break }
-                    item.text("text")?.let { fresh += it }
+                    whole(threadId, item)?.let { fresh += it }
                 }
                 at = maxOf(at, item.getInt("position"))
             }
@@ -208,6 +211,45 @@ class Threads(private val t3: T3) {
         )
     }
 
+    /** An agent often ends with what it needs from the user, so a long message is read to its end. */
+    private suspend fun whole(threadId: String, item: JSONObject): String? {
+        val text = StringBuilder(item.text("text") ?: return null)
+        var part = item
+        for (page in 0 until 4) {
+            if (!part.optBoolean("textTruncated") || part.isNull("nextTextOffset")) break
+            part = t3.tool(
+                "t3_thread_read",
+                JSONObject().put("threadId", threadId).put("itemId", item.getString("itemId")).put("textOffset", part.getInt("nextTextOffset")).put("maxCharsPerItem", 20_000),
+            ).optJSONArray("items").objects().firstOrNull() ?: break
+            text.append(part.optString("text"))
+        }
+        return text.toString().trim()
+    }
+
+    /** The end of a conversation, for the host to answer from. With [activity], also what the agent did. */
+    suspend fun digest(threadId: String, messages: Int = 16, activity: Boolean = true, chars: Int = 1_800): JSONObject {
+        val r = t3.tool("t3_thread_read", JSONObject().put("threadId", threadId).put("limit", messages).put("maxCharsPerItem", 8000))
+        val thread = r.getJSONObject("thread")
+        val out = JSONObject().put("thread_id", threadId).put("title", thread.optString("title")).put("status", thread.optString("status"))
+            .put("messages", JSONArray(r.optJSONArray("items").objects().sortedBy { it.getInt("position") }.mapNotNull { i ->
+                val who = when (i.optString("type")) { "user_message" -> "user"; "assistant_message" -> "agent"; else -> return@mapNotNull null }
+                i.text("text")?.let { JSONObject().put("from", who).put("text", gist(it, chars)) }
+            }))
+        if (activity) {
+            val a = t3.tool("t3_thread_read", JSONObject().put("threadId", threadId).put("view", "activity").put("limit", 60).put("maxCharsPerItem", 160))
+            out.put("did", JSONArray(a.optJSONArray("items").objects().sortedBy { it.getInt("position") }.filter { !it.optString("type").endsWith("_message") }.takeLast(40).map { i ->
+                listOfNotNull(i.optString("type"), i.text("fileOperation"), i.text("title"), i.text("commandDescription") ?: i.text("text")).joinToString(": ").take(240)
+            }))
+        }
+        return out
+    }
+
+    /** An agent's latest message in full, for reading aloud. */
+    suspend fun latest(threadId: String): String? {
+        val r = t3.tool("t3_thread_read", JSONObject().put("threadId", threadId).put("limit", 10).put("maxCharsPerItem", 20_000))
+        return r.optJSONArray("items").objects().filter { it.optString("type") == "assistant_message" && it.text("text") != null }.maxByOrNull { it.getInt("position") }?.let { whole(threadId, it) }
+    }
+
     suspend fun question(threadId: String, title: String, requestId: String): Pending {
         val r = t3.tool("t3_pending_request", JSONObject().put("action", "read").put("threadId", threadId).put("requestId", requestId))
         return Pending(threadId, title, requestId, r.optJSONArray("questions").objects().map { q ->
@@ -220,18 +262,16 @@ class Threads(private val t3: T3) {
         })
     }
 
-    suspend fun answer(p: Pending, answers: Map<String, Any>) {
-        t3.tool(
-            "t3_pending_request",
-            JSONObject().put("action", "respond").put("threadId", p.threadId).put("requestId", p.requestId).put("answers", JSONObject(answers)),
-        )
+    suspend fun respond(threadId: String, requestId: String, answers: JSONObject) {
+        t3.tool("t3_pending_request", JSONObject().put("action", "respond").put("threadId", threadId).put("requestId", requestId).put("answers", answers))
     }
 
-    suspend fun send(threadId: String, message: String) {
+    /** [requestId] stays the same when this is tried again, so T3 takes the message only once. */
+    suspend fun send(threadId: String, message: String, requestId: String = UUID.randomUUID().toString()) {
         t3.tool(
             "t3_thread_send",
             JSONObject().put("threadId", threadId).put("message", message).put("mode", "auto")
-                .put("clientRequestId", UUID.randomUUID().toString()),
+                .put("clientRequestId", requestId),
         )
     }
 

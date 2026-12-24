@@ -49,6 +49,7 @@ class PhoneVoice(private val context: Context, private val store: Store, private
     /** Some speech engines can't take audio from another app, so remember that and let them record. */
     private var engineRecords = Build.VERSION.SDK_INT < 33
     private var feedFailures = 0
+    private var segments = true
     /** Bluetooth needs a moment to go back from call audio, and would swallow the first words. */
     private var leavingCall = false
     private var cloudEngine = false
@@ -119,7 +120,7 @@ class PhoneVoice(private val context: Context, private val store: Store, private
             val own = takeFocus(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             try {
                 val lead = if (leavingCall) 1_000 else 250
-                if (natural.speak(text, store.voice, speechOut, lead)) {
+                if (natural.speak(text, store.voice, store.speed, speechOut, lead)) {
                     leavingCall = false
                     return@withContext
                 }
@@ -132,6 +133,7 @@ class PhoneVoice(private val context: Context, private val store: Store, private
             return@withContext
         }
         tts.setAudioAttributes(speechOut)
+        tts.setSpeechRate(store.speed)
         val own = takeFocus(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
         val id = UUID.randomUUID().toString()
         val done = CompletableDeferred<Unit>()
@@ -175,30 +177,67 @@ class PhoneVoice(private val context: Context, private val store: Store, private
 
     // ---- Listening ----
 
-    override suspend fun listen(waitMs: Long): String? = withContext(Dispatchers.Main) {
+    @Volatile private var finishing = false
+    private var current: SpeechRecognizer? = null
+    private var engineOwnsMic = false
+    private val spotter by lazy { SpeechModel.load(context) }
+
+    override fun finish() {
+        finishing = true
+        // Only matters when the engine records by itself. Otherwise the recorder sees the flag and ends the audio.
+        if (engineOwnsMic) runCatching { current?.stopListening() }
+    }
+
+    /** How long this listen lasts, and what it has heard so far. */
+    private inner class Listen(val waitMs: Long, val long: Boolean, val sofar: (String) -> Unit) {
+        val silenceMs = if (long) 12_000L else store.pauseMs
+        val maxMs = if (long) 15 * 60_000L else 3 * 60_000L
+        var before = ""
+        /** False once our own recording has ended, so whatever the engine says next is its last word. */
+        @Volatile var recording = true
+        fun all(now: String?) = listOf(before, now.orEmpty()).filter { it.isNotBlank() }.joinToString(" ")
+        fun tell(now: String?) = all(now).let { if (it.isNotEmpty()) sofar(it) }
+    }
+
+    override suspend fun listen(waitMs: Long, long: Boolean, sofar: (String) -> Unit): String? = withContext(Dispatchers.Main) {
+        finishing = false
+        val job = Listen(waitMs, long, sofar)
         val own = takeFocus(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
         try {
             val mic = openMic()
             var feed = !engineRecords
-            for (attempt in 0 until 4) {
-                tone(LISTENING, call = mic != null)
-                val r = recognise(waitMs, mic, feed)
+            var failures = 0
+            tone(LISTENING, call = mic != null)
+            while (failures < 4) {
+                val r = recognise(job, if (job.before.isEmpty()) waitMs else job.silenceMs, mic, feed)
                 if (r is Heard.Words) {
                     if (feed) feedFailures = 0
-                    return@withContext r.text
+                    val more = r.early && !r.text.isNullOrBlank() && !finishing
+                    job.before = job.all(r.text)
+                    // Some engines end at the first pause, though the user hasn't. Carry on until they have.
+                    if (more && (feed || long)) continue
+                    return@withContext job.before.ifEmpty { null }
                 }
+                failures++
                 val code = (r as Heard.Failed).code
                 if (code in LANGUAGE_ERRORS && !cloudEngine) {
                     cloudEngine = true
-                } else if (attempt > 0 && feed) {
+                } else if (feed && segments) {
+                    // Not every engine can take one long recording in pieces.
+                    segments = false
+                } else if (feed) {
                     // Failed twice with our audio, so let the engine record. Only a pattern makes that permanent.
                     feed = false
                     if (++feedFailures >= 2) engineRecords = true
                 }
+                if (finishing && job.before.isNotEmpty()) return@withContext job.before
                 delay(250)
+                tone(LISTENING, call = mic != null)
             }
+            if (job.before.isNotEmpty()) return@withContext job.before
             throw IllegalStateException("Speech recognition isn't working on this phone")
         } finally {
+            micId = null
             if (audio.communicationDevice?.type in HEADSET_MICS) {
                 leavingCall = audio.communicationDevice?.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
                 audio.clearCommunicationDevice()
@@ -206,6 +245,12 @@ class PhoneVoice(private val context: Context, private val store: Store, private
             if (own) dropFocus()
         }
     }
+
+    /** Pressing the button on some Bluetooth headsets hangs up the microphone link instead, which means the same: done. */
+    private var micId: Int? = null
+    private val micLost = AudioManager.OnCommunicationDeviceChangedListener { if (micId != null && it?.id != micId) finish() }
+
+    init { audio.addOnCommunicationDeviceChangedListener(context.mainExecutor, micLost) }
 
     /** Switches to the headphones' microphone. Null means the phone's own is used. */
     private suspend fun openMic(): AudioDeviceInfo? {
@@ -223,22 +268,29 @@ class PhoneVoice(private val context: Context, private val store: Store, private
             audio.clearCommunicationDevice()
             return null
         }
+        micId = device.id
         lastMic = device.productName?.toString() ?: "headphones"
         return device
     }
 
     private sealed class Heard(val text: String?) {
-        class Words(text: String?) : Heard(text)
+        /** [early] when the engine stopped before the user did. */
+        class Words(text: String?, val early: Boolean = false) : Heard(text)
         class Failed(val code: Int) : Heard(null)
     }
 
-    private suspend fun recognise(waitMs: Long, mic: AudioDeviceInfo?, feed: Boolean): Heard = coroutineScope {
+    private suspend fun recognise(job: Listen, waitMs: Long, mic: AudioDeviceInfo?, feed: Boolean): Heard = coroutineScope {
         val onDevice = !cloudEngine && SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
         if (!onDevice && !SpeechRecognizer.isRecognitionAvailable(context)) throw IllegalStateException("This phone has no speech recognition")
         val engine = if (onDevice) SpeechRecognizer.createOnDeviceSpeechRecognizer(context) else SpeechRecognizer.createSpeechRecognizer(context)
+        current = engine
+        engineOwnsMic = !feed
+        job.recording = true
         val result = CompletableDeferred<Heard>()
         var started = false
-        var partial: String? = null
+        val pieces = mutableListOf<String>()
+        var latest: String? = null
+        fun partial() = (pieces + listOfNotNull(latest)).joinToString(" ").ifEmpty { null }
         engine.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(p: Bundle?) {}
             override fun onBeginningOfSpeech() { started = true }
@@ -246,15 +298,24 @@ class PhoneVoice(private val context: Context, private val store: Store, private
             override fun onBufferReceived(b: ByteArray?) {}
             override fun onEndOfSpeech() {}
             override fun onEvent(t: Int, p: Bundle?) {}
-            override fun onPartialResults(p: Bundle?) { words(p)?.let { started = true; partial = it } }
-            override fun onResults(p: Bundle?) { result.complete(Heard.Words(words(p) ?: partial)) }
+            override fun onPartialResults(p: Bundle?) { words(p)?.let { started = true; latest = it; job.tell(partial()) } }
+            override fun onResults(p: Bundle?) {
+                latest = words(p) ?: latest
+                result.complete(Heard.Words(partial(), early = job.recording))
+            }
+            override fun onSegmentResults(p: Bundle) {
+                (words(p) ?: latest)?.let { started = true; pieces += it }
+                latest = null
+                job.tell(partial())
+            }
+            override fun onEndOfSegmentedSession() { result.complete(Heard.Words(partial(), early = job.recording)) }
             override fun onError(code: Int) {
                 Log.i(TAG, "Recognition ended with $code (onDevice=$onDevice feed=$feed)")
                 result.complete(
                     when (code) {
-                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> Heard.Words(partial)
+                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> Heard.Words(partial(), early = job.recording)
                         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> Heard.Words(null)
-                        else -> if (partial != null) Heard.Words(partial) else Heard.Failed(code)
+                        else -> if (partial() != null) Heard.Words(partial(), early = job.recording) else Heard.Failed(code)
                     },
                 )
             }
@@ -265,8 +326,8 @@ class PhoneVoice(private val context: Context, private val store: Store, private
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault().toLanguageTag())
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, END_SILENCE_MS)
-            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, END_SILENCE_MS)
+            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, job.silenceMs)
+            .putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, job.silenceMs)
         var pipe: ParcelFileDescriptor? = null
         try {
             if (feed && Build.VERSION.SDK_INT >= 33) {
@@ -276,27 +337,31 @@ class PhoneVoice(private val context: Context, private val store: Store, private
                     .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
                     .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
                     .putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, RATE)
+                // The recording ends when the recorder says so, not at the engine's idea of a pause.
+                if (segments) intent.putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
                 // Starts at once, so the pipe is always closed even if this is cancelled straight away.
-                val recorder = launch(Dispatchers.IO, start = CoroutineStart.ATOMIC) { record(write, mic, waitMs) }
+                var spoke = true
+                val recorder = launch(Dispatchers.IO, start = CoroutineStart.ATOMIC) { spoke = record(write, mic, waitMs, job) }
                 engine.startListening(intent)
                 // Some engines never answer once the audio ends, so don't wait on them for long.
                 val limit = launch {
                     recorder.join()
-                    delay(4_000)
-                    result.complete(Heard.Words(partial))
+                    delay(if (spoke || started) 4_000 else 1_000)
+                    result.complete(Heard.Words(partial()))
                 }
-                val r = withTimeoutOrNull(waitMs + MAX_SPEECH_MS) { result.await() }
+                val r = withTimeoutOrNull(waitMs + job.maxMs) { result.await() }
                 limit.cancel()
                 recorder.cancel()
-                r ?: Heard.Words(partial)
+                r ?: Heard.Words(partial())
             } else {
                 engine.startListening(intent)
                 // Engines give up on silence at different times, so apply our own limit too.
                 val early = withTimeoutOrNull(waitMs) { result.await() }
-                val r = early ?: if (started) withTimeoutOrNull(MAX_SPEECH_MS) { result.await() } else null
-                r ?: Heard.Words(partial)
+                val r = early ?: if (started) withTimeoutOrNull(job.maxMs) { result.await() } else null
+                r ?: Heard.Words(partial())
             }
         } finally {
+            current = null
             engine.cancel()
             engine.destroy()
             pipe?.close()
@@ -304,7 +369,8 @@ class PhoneVoice(private val context: Context, private val store: Store, private
     }
 
     /** Streams the microphone to the speech engine until the user stops talking. */
-    private suspend fun record(out: ParcelFileDescriptor, mic: AudioDeviceInfo?, waitMs: Long) {
+    private suspend fun record(out: ParcelFileDescriptor, mic: AudioDeviceInfo?, waitMs: Long, job: Listen): Boolean {
+        val end = SpeechEnd(waitMs, job.silenceMs)
         ParcelFileDescriptor.AutoCloseOutputStream(out).use { sink ->
             var rec: AudioRecord? = null
             try {
@@ -316,19 +382,25 @@ class PhoneVoice(private val context: Context, private val store: Store, private
                 check(rec.state == AudioRecord.STATE_INITIALIZED) { "Microphone unavailable" }
                 rec.startRecording()
                 val buf = ByteArray(RATE / 50 * 2 * 2) // 40 ms
-                val end = SpeechEnd(waitMs, END_SILENCE_MS)
-                while (currentCoroutineContextActive()) {
+                val ear = spotter?.fresh()
+                var left = job.maxMs
+                while (currentCoroutineContextActive() && !finishing && left > 0) {
                     val n = rec.read(buf, 0, buf.size)
                     if (n <= 0) break
                     sink.write(buf, 0, n)
-                    if (end.done(loudness(buf, n), n * 1000L / (RATE * 2))) break
+                    val ms = n * 1000L / (RATE * 2)
+                    left -= ms
+                    if (if (ear != null) end.heard(ear.feed(buf, n), ms) else end.done(loudness(buf, n), ms)) break
                 }
+                // Before the pipe closes, because the engine may answer at once.
+                job.recording = false
             } catch (e: java.io.IOException) {
                 Log.i(TAG, "Speech engine closed the audio early")
             } finally {
                 rec?.let { runCatching { it.stop() }; it.release() }
             }
         }
+        return end.spoke
     }
 
     private suspend fun currentCoroutineContextActive() = kotlin.coroutines.coroutineContext.isActive
@@ -378,6 +450,7 @@ class PhoneVoice(private val context: Context, private val store: Store, private
 
     fun close() {
         runCatching { context.unregisterReceiver(unplugged) }
+        audio.removeOnCommunicationDeviceChangedListener(micLost)
         audio.clearCommunicationDevice()
         dropFocus()
         tts.shutdown()
@@ -386,8 +459,6 @@ class PhoneVoice(private val context: Context, private val store: Store, private
     private companion object {
         const val TAG = "T3 Talkie"
         const val RATE = 16_000
-        const val END_SILENCE_MS = 1_600L
-        const val MAX_SPEECH_MS = 60_000L
         val LANGUAGE_ERRORS = setOf(SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED, SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE)
         val LISTENING = listOf(880.0 to 110)
         val HEADSET_MICS = listOf(
